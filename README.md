@@ -25,6 +25,24 @@ Ubuntu 24.04 o successivo.
 **Aggiornare**: scarica il nuovo `doggo_all.deb` e ripeti il punto 2.
 **Disinstallare**: `sudo apt remove doggo` (le impostazioni restano in `~/.config/doggo`).
 
+## Installazione su altre distribuzioni Linux (Flatpak)
+
+Per Fedora, Arch, openSUSE e tutte le altre, processore x86_64. Serve [Flatpak](https://flatpak.org/setup/).
+
+1. **Scarica** [doggo.flatpak](https://github.com/gabrigone01/DoggoLinux/releases/latest/download/doggo.flatpak).
+2. **Installa** (la prima volta scarica anche il runtime KDE da Flathub, circa 400 MB):
+
+   ```bash
+   flatpak install --user ./doggo.flatpak
+   ```
+
+3. **Avvia** dal menu Applicazioni → Giochi → **Doggo**, oppure `flatpak run io.github.gabrigone01.Doggo`.
+
+**Aggiornare**: scarica il nuovo file e ripeti il punto 2.
+**Disinstallare**: togli l'avvio automatico dal menu del cane, poi `flatpak uninstall io.github.gabrigone01.Doggo`.
+
+Le impostazioni stanno in `~/.var/app/io.github.gabrigone01.Doggo/config/doggo`, separate da quelle del `.deb`. Non tenere aperte le due versioni insieme: sarebbero due cani.
+
 ## Installazione su Windows
 
 Windows 10 o 11.
@@ -66,14 +84,14 @@ Gemini si usa con chiamate REST dirette: non serve installare nessun SDK.
 
 ## Pubblicare una nuova versione
 
-A ogni tag `v…` GitHub Actions costruisce `.deb` (Linux), l'installer `.exe` (Windows, `packaging/doggo.iss`) e `.app` (macOS) e li allega alla Release (`.github/workflows/release.yml`):
+A ogni tag `v…` GitHub Actions costruisce `.deb` e `.flatpak` (Linux), l'installer `.exe` (Windows, `packaging/doggo.iss`) e `.app` (macOS) e li allega alla Release (`.github/workflows/release.yml`):
 
 ```bash
 git tag v1.0.1
 git push origin v1.0.1
 ```
 
-Per costruirlo in locale: `sh packaging/build-deb.sh 1.0.1` → `build/doggo_all.deb`.
+Per costruirlo in locale: `sh packaging/build-deb.sh 1.0.1` → `build/doggo_all.deb`, oppure `sh packaging/build-flatpak.sh` → `build/doggo.flatpak` (la prima volta scarica circa 2 GB di strumenti).
 
 ## Cosa fa
 
@@ -137,6 +155,7 @@ Crea una chiave gratuita su <https://aistudio.google.com/apikey>, poi:
 - `kwin_bridge.py`: cursore e schermi da KWin su Wayland
 - `ai_handler.py`: client Gemini e traduzione delle emozioni in azioni
 - `packaging/build-deb.sh`: costruisce il pacchetto `.deb`
+- `packaging/build-flatpak.sh`, `packaging/io.github.gabrigone01.Doggo.yml`: costruiscono il Flatpak
 - `packaging/doggo.iss`: installer Windows (Inno Setup)
 - `test_pet.py`: test (`python3 test_pet.py`)
 

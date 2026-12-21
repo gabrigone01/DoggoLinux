@@ -651,6 +651,19 @@ class AutostartTest(unittest.TestCase):
 
 
 class PlatformTest(unittest.TestCase):
+    def test_flatpak_uses_paths_and_commands_the_host_can_see(self):
+        import subprocess
+        code = ("import main, kwin_bridge; print(main.AUTOSTART); print(kwin_bridge.shared_dir());"
+                "print(*main.launch_command());"
+                "main.sounds.shutil.which = lambda exe: exe; print(*main.sounds.Player.backend())")
+        env = dict(os.environ, FLATPAK_ID="io.x.Doggo", HOME="/h", XDG_CONFIG_HOME="/h/.var/app/io.x.Doggo/config",
+                   XDG_RUNTIME_DIR="/run/user/1", QT_QPA_PLATFORM="offscreen")
+        env.pop("HOST_XDG_CONFIG_HOME", None)
+        out = subprocess.run([sys.executable, "-c", code], cwd=Path(__file__).parent, env=env, capture_output=True,
+                             text=True, check=True).stdout.split("\n")
+        self.assertEqual(out[:4], ["/h/.config/autostart/doggo.desktop", "/run/user/1/app/io.x.Doggo",
+                                   "flatpak run io.x.Doggo", "paplay"])
+
     def test_macos_autostart_is_a_launch_agent(self):
         import plistlib
         import main

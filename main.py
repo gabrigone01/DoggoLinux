@@ -34,8 +34,11 @@ elif sys.platform == "darwin":
 else:  # nella home: funziona anche installato in /usr/share
     CONFIG_PATH = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "doggo" / "config.json"
 OLD_CONFIG = Path(__file__).with_name("config.json")  # versioni precedenti: accanto al programma
+FLATPAK_ID = os.environ.get("FLATPAK_ID")
 if sys.platform == "darwin":
     AUTOSTART = Path.home() / "Library" / "LaunchAgents" / "com.github.gabrigone01.doggo.plist"
+elif FLATPAK_ID:  # lì XDG_CONFIG_HOME è la cartella privata dell'app: serve quella vera dell'utente
+    AUTOSTART = Path(os.environ.get("HOST_XDG_CONFIG_HOME") or Path.home() / ".config") / "autostart" / "doggo.desktop"
 else:
     AUTOSTART = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "autostart" / "doggo.desktop"
 RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"  # avvio automatico su Windows
@@ -115,6 +118,8 @@ def launch_command():
     """Come rilanciare il cane: l'eseguibile impacchettato oppure python + main.py."""
     if getattr(sys, "frozen", False):  # Doggo.exe / Doggo.app
         return [sys.executable]
+    if FLATPAK_ID:
+        return ["flatpak", "run", FLATPAK_ID]
     exe = sys.executable
     if sys.platform == "win32" and exe.lower().endswith("python.exe"):
         exe = exe[:-len("python.exe")] + "pythonw.exe"  # senza finestra del terminale
@@ -160,7 +165,7 @@ def set_autostart(on):
     AUTOSTART.write_text(
         "[Desktop Entry]\nType=Application\nName=Doggo\nComment=Il cane da scrivania\n"
         f"Exec={' '.join(shlex.quote(c) for c in cmd)}\n"
-        f"Icon={Path(__file__).resolve().with_name('icon.png')}\nTerminal=false\nX-GNOME-Autostart-enabled=true\n")
+        f"Icon={FLATPAK_ID or Path(__file__).resolve().with_name('icon.png')}\nTerminal=false\nX-GNOME-Autostart-enabled=true\n")
 
 
 class Bubble(QWidget):

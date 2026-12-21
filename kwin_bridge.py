@@ -119,6 +119,13 @@ def _kwin(bus):
     return QDBusInterface("org.kde.KWin", "/Scripting", "org.kde.kwin.Scripting", bus)
 
 
+def shared_dir():
+    """Cartella temporanea che KWin vede con lo stesso percorso, anche quando il cane gira in un Flatpak."""
+    run = Path(os.environ.get("XDG_RUNTIME_DIR") or tempfile.gettempdir())
+    app = os.environ.get("FLATPAK_ID")
+    return run / "app" / app if app else run
+
+
 def start():
     """Ritorna il ponte attivo, oppure None se non siamo su KWin/Wayland."""
     if os.environ.get("XDG_SESSION_TYPE") != "wayland" or "KDE" not in os.environ.get("XDG_CURRENT_DESKTOP", ""):
@@ -128,7 +135,7 @@ def start():
         return None
     bridge = KWinBridge()
     bus.registerObject("/", bridge, QDBusConnection.RegisterOption.ExportAllSlots)
-    path = Path(os.environ.get("XDG_RUNTIME_DIR") or tempfile.gettempdir()) / f"{PLUGIN}.js"
+    path = shared_dir() / f"{PLUGIN}.js"
     path.write_text(SCRIPT)
     kwin = _kwin(bus)
     kwin.call("unloadScript", PLUGIN)  # eventuale residuo di un'esecuzione precedente

@@ -1,6 +1,7 @@
 """Versi e rumori del cane: registrazioni vere (cartella sounds/, licenze in sounds/CREDITS.md) intonate alla razza,
 sintesi in Python per quelle che mancano; suonati col player di sistema."""
 import math
+import os
 import random
 import shutil
 import struct
@@ -302,7 +303,8 @@ class Player:
             return "winsound"
         if sys.platform == "darwin":
             return ["afplay"]
-        for exe in ("pw-play", "paplay", "aplay"):
+        # nel Flatpak pw-play c'è ma non raggiunge PipeWire: lì passa solo l'audio di PulseAudio
+        for exe in ("paplay",) if os.environ.get("FLATPAK_ID") else ("pw-play", "paplay", "aplay"):
             if shutil.which(exe):
                 return [exe]
         return None

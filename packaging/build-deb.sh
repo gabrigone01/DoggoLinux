@@ -20,19 +20,7 @@ exec python3 /usr/share/doggo/main.py "$@"
 SH
 chmod 755 "$ROOT/usr/bin/doggo"
 
-cat > "$ROOT/usr/share/applications/doggo.desktop" <<'DESKTOP'
-[Desktop Entry]
-Type=Application
-Name=Doggo
-GenericName=Cane da scrivania
-Comment=Un cane in 3D che vive sui tuoi schermi e chiacchiera con te
-Exec=doggo
-Icon=doggo
-Terminal=false
-StartupNotify=false
-Categories=Game;Amusement;
-Keywords=cane;dog;pet;maremmano;
-DESKTOP
+cp packaging/doggo.desktop "$ROOT/usr/share/applications/"
 
 cat > "$ROOT/DEBIAN/control" <<CONTROL
 Package: doggo

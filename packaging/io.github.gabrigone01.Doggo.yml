@@ -1,0 +1,51 @@
+id: io.github.gabrigone01.Doggo
+runtime: org.kde.Platform
+runtime-version: "6.11"
+sdk: org.kde.Sdk
+base: com.riverbankcomputing.PyQt.BaseApp
+base-version: "6.11"
+command: doggo
+rename-desktop-file: doggo.desktop
+rename-icon: doggo
+build-options:
+  env:
+    - BASEAPP_REMOVE_WEBENGINE=1   # il cane non usa il browser integrato: pacchetto molto più piccolo
+cleanup-commands:
+  - /app/cleanup-BaseApp.sh
+finish-args:
+  - --socket=x11   # XWayland: su Wayland le finestre non possono posizionarsi da sole
+  - --share=ipc
+  - --device=dri
+  - --socket=pulseaudio
+  - --share=network   # chat con Gemini
+  - --own-name=org.doggo.DesktopPet   # KWin ci manda qui cursore e finestre
+  - --talk-name=org.kde.KWin
+  - --filesystem=xdg-config/autostart:create   # «Avvia all'accensione del PC»
+modules:
+  - name: doggo
+    buildsystem: simple
+    build-commands:
+      - install -Dm644 -t /app/share/doggo *.py dog.frag icon.png
+      - install -Dm644 -t /app/share/doggo/sounds sounds/*
+      - install -Dm755 doggo.sh /app/bin/doggo
+      - install -Dm644 doggo.desktop -t /app/share/applications
+      - install -Dm644 icon.png /app/share/icons/hicolor/256x256/apps/doggo.png
+    sources:
+      # elenco esplicito: config.json contiene la chiave API e non deve entrare nel pacchetto
+      - {type: file, path: ../main.py}
+      - {type: file, path: ../brain.py}
+      - {type: file, path: ../dog3d.py}
+      - {type: file, path: ../view3d.py}
+      - {type: file, path: ../kwin_bridge.py}
+      - {type: file, path: ../ai_handler.py}
+      - {type: file, path: ../sounds.py}
+      - {type: file, path: ../dog.frag}
+      - {type: file, path: ../icon.png}
+      - {type: file, path: doggo.desktop}
+      - {type: dir, path: ../sounds, dest: sounds}
+      - type: script
+        dest-filename: doggo.sh
+        commands:
+          # /tmp è diversa a ogni avvio: qui il blocco «un solo cane» è condiviso tra le istanze
+          - export TMPDIR="$XDG_RUNTIME_DIR/app/$FLATPAK_ID"
+          - exec python3 /app/share/doggo/main.py "$@"

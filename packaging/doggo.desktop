@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Doggo
+GenericName=Cane da scrivania
+Comment=Un cane in 3D che vive sui tuoi schermi e chiacchiera con te
+Exec=doggo
+Icon=doggo
+Terminal=false
+StartupNotify=false
+Categories=Game;Amusement;
+Keywords=cane;dog;pet;maremmano;

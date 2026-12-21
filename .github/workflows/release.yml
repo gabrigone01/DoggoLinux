@@ -1,4 +1,4 @@
-# A ogni tag "v…" (es. v1.0.1) costruisce Linux (.deb), Windows (installer .exe) e macOS (.app in .zip)
+# A ogni tag "v…" (es. v1.0.1) costruisce Linux (.deb e .flatpak), Windows (installer .exe) e macOS (.app in .zip)
 # e li allega alla Release di GitHub.
 name: Pacchetti
 on:
@@ -16,6 +16,16 @@ jobs:
       - run: sh packaging/build-deb.sh "${GITHUB_REF_NAME}"
       - uses: actions/upload-artifact@v4
         with: {name: linux, path: build/doggo_all.deb}
+
+  flatpak:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y flatpak
+      - run: dbus-run-session sh packaging/build-flatpak.sh
+      - uses: actions/upload-artifact@v4
+        with: {name: flatpak, path: build/doggo.flatpak}
 
   windows:
     runs-on: windows-2022
@@ -49,9 +59,9 @@ jobs:
         with: {name: macos, path: dist/Doggo-macos.zip}
 
   release:
-    # esce anche se la build macOS non parte (a volte GitHub non assegna un Mac e la annulla): basta Linux e Windows
+    # esce anche se le build macOS o Flatpak non riescono (a volte GitHub non assegna un Mac e la annulla): basta Linux e Windows
     if: always() && startsWith(github.ref, 'refs/tags/v') && needs.linux.result == 'success' && needs.windows.result == 'success'
-    needs: [linux, windows, macos]
+    needs: [linux, flatpak, windows, macos]
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/download-artifact@v4
@@ -61,5 +71,6 @@ jobs:
           fail_on_unmatched_files: false
           files: |
             doggo_all.deb
+            doggo.flatpak
             Doggo-windows-setup.exe
             Doggo-macos.zip
