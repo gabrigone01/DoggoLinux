@@ -577,6 +577,135 @@ class CatTest(unittest.TestCase):
             self.assertTrue(popen.call_args[0][0][-1].endswith("meow_pippi.wav"))
 
 
+class GoatTest(unittest.TestCase):
+    """Gina: bela, bruca, rumina, salta sul tetto della casetta, prende a testate i cani e lascia ricordini sulle finestre."""
+
+    def setUp(self):
+        import main
+        self.dog = dog3d.Dog("gina")
+        self.brain = b = Brain(self.dog, Areas([(0, 0, 1920, 1080)]), random.Random(3))
+        s = self.dog.b["kscale"]
+        b.set_home(400, 1040 + 12 * s, -1)
+        b.roof = (*main.home_point(400, 1040, s, 0.0, 0.0), (main.KENNEL_ROOF - 3) * s)
+        b.x, b.y = 900, 900
+        b.next_scene = 1e9
+
+    def run_for(self, seconds, cond=lambda: False):
+        for _ in range(int(seconds * 30)):
+            self.brain.update(1 / 30)
+            if cond():
+                return True
+        return False
+
+    def perch_on(self, win):
+        b = self.brain
+        b.windows = [win]
+        spot = b.perch_spot()
+        self.assertIsNotNone(spot)
+        w, px = spot
+        b.target = (w["id"], px - w["x"])
+        b.go(px, w["y"] + 45)
+        b.activity, b.timer, b.phase = "perch", 60.0, "go"
+        b.rng.random = lambda: 0.0  # stavolta il ricordino lo lascia di sicuro
+
+    def test_poops_on_a_window_and_the_souvenir_follows_it(self):
+        b = self.brain
+        win = dict(id=7, x=600, y=500, w=600, h=400)
+        self.perch_on(win)
+        self.assertTrue(self.run_for(40, lambda: any(d["wid"] == 7 for d in b.droppings)))
+        d = b.droppings[0]
+        self.assertTrue(win["x"] <= d["x"] <= win["x"] + win["w"])
+        self.assertEqual(d["y"], win["y"])  # sul bordo di sopra
+        self.assertGreaterEqual(d["n"], 6)
+        win["x"] += 120  # sposti la finestra: il ricordino viene con lei
+        b.update(1 / 30)
+        self.assertEqual(d["x"], win["x"] + d["off"])
+        b.windows = [win, dict(id=8, x=0, y=300, w=1900, h=700)]  # un'altra finestra la copre: non si vede
+        b.update(1 / 30)
+        self.assertFalse(d["shown"])
+        b.windows = [dict(id=8, x=0, y=300, w=1900, h=700)]  # la chiudi: il ricordino se ne va con lei
+        b.update(1 / 30)
+        self.assertFalse(any(x["wid"] == 7 for x in b.droppings))
+
+    def test_poops_on_the_ground_too(self):
+        b = self.brain
+        b.perform(["poop"])
+        self.assertTrue(self.run_for(4, lambda: b.droppings))
+        self.assertIsNone(b.droppings[0]["wid"])
+        self.assertTrue(self.run_for(1, lambda: "plop" in b.sfx))
+        b.t += 400  # dopo qualche minuto si secca e sparisce
+        b.update(1 / 30)
+        self.assertEqual(b.droppings, [])
+
+    def test_jumps_on_the_roof_of_her_house_and_down_again(self):
+        b = self.brain
+        b.start_roof(run=True)
+        self.assertTrue(self.run_for(60, lambda: b.phase == "top" and b.phase_t > 1))
+        self.assertAlmostEqual(self.dog.p["hop"], b.roof[2], delta=self.dog.b["rc"] * 0.4 + 1)
+        self.assertAlmostEqual(b.x, b.roof[0], delta=1)
+        b.timer = 0
+        self.assertTrue(self.run_for(5, lambda: b.activity != "roof"))
+        self.run_for(2)
+        self.assertLess(self.dog.p["hop"], 2)
+
+    def test_bleats_never_sits_and_eats_instead_of_fetching(self):
+        b = self.brain
+        b.perform(["bark", "bow", "sit"])
+        self.assertEqual(list(b.queue), ["bleat", "pronk", "lie"])
+        b.queue.clear()
+        b.start("sit", 5)
+        self.run_for(3)
+        self.assertGreater(self.dog.p["front"], 0.9)  # non si siede: si sdraia
+        b.call()
+        self.run_for(2)
+        self.assertLess(self.dog.p["rear"], 0.1)  # ti ascolta in piedi
+        b.throw("apple", 1300, 700)
+        self.assertTrue(self.run_for(30, lambda: b.phase == "munch"))
+        self.assertTrue(self.run_for(10, lambda: b.toy is None))  # mangiata
+        self.assertEqual(self.dog.carry, 0)
+        b.scene("find")
+        self.assertIn(b.toy.kind, ("apple", "sock"))
+        self.assertTrue(self.run_for(60, lambda: b.toy is None))  # anche il calzino
+
+    def test_grazes_and_ruminates(self):
+        b = self.brain
+        b.choose = lambda: None
+        b.activity, b.timer, b.count = "graze", 60.0, 2
+        b.graze_next()
+        jaw = pitch = 0.0
+        for _ in range(30 * 20):
+            b.update(1 / 30)
+            jaw, pitch = max(jaw, self.dog.p["jaw"]), max(pitch, self.dog.p["headPitch"])
+        self.assertGreater(pitch, 1.2)  # muso nell'erba
+        self.assertGreater(jaw, 0.1)    # mastica
+        b.start("ruminate", 20)
+        self.run_for(4)
+        self.assertGreater(self.dog.p["front"], 0.9)
+        self.assertTrue(self.run_for(5, lambda: "chew" in b.sfx))
+
+    def test_headbutts_a_visiting_dog_away(self):
+        b = self.brain
+        b.scene("friend")
+        self.assertFalse(b.friend.dog.b.get("goat"))
+        seen = set()
+        self.assertTrue(self.run_for(90, lambda: seen.update(b.sfx) or b.friend is None))
+        self.assertIn("snort", seen)
+        self.assertIn("thud", seen)
+
+    def test_goat_sounds_and_chat(self):
+        import sounds
+        with tempfile.TemporaryDirectory() as d, mock.patch("subprocess.Popen") as popen, \
+                mock.patch.object(sounds.Player, "prepare"):
+            p = sounds.Player(d, "gina")
+            p.cmd = ["play"]
+            p.ready.add(("bleat", "gina"))
+            p.play("bark")
+            self.assertTrue(popen.call_args[0][0][-1].endswith("bleat_gina.wav"))
+        self.assertTrue(ai_handler.system_prompt("x", "y", goat=True).startswith("Sei una capretta"))
+        text, actions = ai_handler.parse_reply("[bela][testata] Beeeh! Ciao")
+        self.assertEqual((text, actions[:2]), ("Ciao", ["bleat", "butt"]))
+
+
 class ConfigTest(unittest.TestCase):
     def test_config_roundtrip_private(self):
         import main
@@ -740,6 +869,10 @@ class ShaderTest(unittest.TestCase):
         self.assertGreater(opaque, 150)
         cat = dog3d.Dog("pippi")
         dog, rig = cat, cat.rig()
+        img, w, h = render()
+        self.assertGreater(sum(img.pixelColor(x, y).alpha() == 255 for x in range(0, w, 3) for y in range(0, h, 3)), 100)
+        goat = dog3d.Dog("gina")
+        dog, rig = goat, goat.rig()
         img, w, h = render()
         self.assertGreater(sum(img.pixelColor(x, y).alpha() == 255 for x in range(0, w, 3) for y in range(0, h, 3)), 100)
         dog = dog3d.Dog("maremmano")

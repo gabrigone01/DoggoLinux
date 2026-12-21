@@ -4,6 +4,7 @@ import faulthandler
 import json
 import math
 import os
+import random
 import shlex
 import signal
 import sys
@@ -46,6 +47,7 @@ DEFAULTS = {"breed": dog3d.DEFAULT_BREED, "name": "", "kennel": "right", "window
             "model": "gemini-flash-latest", "christmas": False}
 # gatto: tiragraffi e lettiera (x, z) nello spazio della cuccia, vedi POST e LITTER in dog.frag
 CAT_POST, CAT_LITTER, CAT_POST_TOP = (-17.0, 8.0), (14.0, 6.0), 66.0
+KENNEL_ROOF = 42.0 + 22.0  # altezza del colmo della cuccia (KH + KROOF in dog.frag)
 
 
 def home_point(kx, ky, s, lx, lz):
@@ -366,6 +368,20 @@ class ToyWindow(QWidget):
             p.drawLine(QPointF(0, 0), QPointF(0, -2.5))
             p.setBrush(QColor("#E0B84A"))
             p.drawEllipse(QPointF(0, -3.6), 1.8, 1.1)
+        elif self.toy.kind == "apple":  # mela rossa con picciolo e fogliolina
+            r = 5.0
+            g = QRadialGradient(QPointF(-1.8, -r - 1.8), r * 1.7)
+            g.setColorAt(0, QColor("#F47B6B"))
+            g.setColorAt(0.6, QColor("#C8261E"))
+            g.setColorAt(1, QColor("#7A1410"))
+            p.setPen(QPen(QColor(90, 20, 15, 160), 0.6))
+            p.setBrush(g)
+            p.drawEllipse(QRectF(-r * 1.05, -r * 2, r * 2.1, r * 2))
+            p.setPen(QPen(QColor("#5B3A1E"), 1.0))
+            p.drawLine(QPointF(0, -r * 1.9), QPointF(0.8, -r * 2.5))
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QColor("#4E9A2E"))
+            p.drawEllipse(QRectF(1.0, -r * 2.75, 3.6, 1.8))
         elif self.toy.kind == "sock":
             p.translate(0, -3)
             p.rotate(math.degrees(self.toy.angle) * 0.4)
@@ -585,6 +601,63 @@ class CritterWindow(QWidget):
         p.setPen(QPen(QColor(40, 30, 20), 0.6))
         p.drawLine(QPointF(0, -14), QPointF(2, -18))
         p.drawLine(QPointF(0, -14), QPointF(-2, -18))
+
+
+class DroppingWindow(QWidget):
+    """Mucchietto di palline di cacca della capra, a terra o sul bordo di una finestra; trasparente ai clic."""
+    W, H, GROUND = 44, 90, 70  # le palline stanno su (W/2, GROUND); sopra c'è spazio per la caduta e la mosca
+
+    def __init__(self):
+        super().__init__(None, FLAGS | Qt.WindowType.WindowTransparentForInput)
+        keep_visible(self)
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        self.resize(self.W, self.H)
+        self.d, self.now = None, 0.0
+
+    def follow(self, d, now):
+        self.d, self.now = d, now
+        if d is None or not d["shown"]:
+            self.hide()
+            return
+        self.move(int(d["x"] - self.W / 2), int(d["y"] - self.GROUND))
+        self.show()
+        self.update()
+
+    def paintEvent(self, _):
+        d = self.d
+        if d is None:
+            return
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.translate(self.W / 2, self.GROUND)
+        age = self.now - d["t"]
+        rnd = random.Random(d["seed"])
+        # mucchietto: le prime palline in basso, le altre sopra; ognuna cade da sotto la coda e rimbalza appena
+        spots = [(-4.5, 0), (0, 0), (4.5, 0), (-2.3, -3.4), (2.3, -3.4), (0, -6.6), (-6.5, 0.6), (6.5, 0.6),
+                 (-4.4, -3), (4.4, -3)]
+        for i in range(d["n"]):
+            t = age - i * 0.14
+            if t < 0:
+                break
+            x, y = spots[i]
+            x, y = x + rnd.uniform(-0.8, 0.8), y + rnd.uniform(-0.5, 0.3)
+            fall = max(0.0, d["h"] - 0.5 * 1500 * t * t)  # in caduta
+            p.setPen(QPen(QColor(30, 18, 10, 200), 0.6))
+            g = QRadialGradient(QPointF(x - 0.9, y - 2.6 - fall), 3.2)
+            g.setColorAt(0, QColor("#6B4A2E"))
+            g.setColorAt(1, QColor("#2B1A0E"))
+            p.setBrush(g)
+            p.drawEllipse(QPointF(x, y - 2.0 - fall), 2.4, 2.1)
+        if age > 1.5:  # la mosca che ci gira attorno
+            a = age * 5.0 + d["seed"] * 6
+            fx, fy = 11 * math.cos(a), -16 + 6 * math.sin(a * 1.7)
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QColor(255, 255, 255, 140))
+            p.drawEllipse(QPointF(fx - 1, fy - 1.6), 1.6, 1.0)
+            p.drawEllipse(QPointF(fx + 1, fy - 1.6), 1.6, 1.0)
+            p.setBrush(QColor(20, 20, 20, 230))
+            p.drawEllipse(QPointF(fx, fy), 1.3, 1.1)
 
 
 class SnowWindow(QWidget):
@@ -847,6 +920,7 @@ class Pet(QObject):
         self.toy_window = ToyWindow()
         self.toy_on_top = False
         self.critter_windows = []
+        self.dropping_windows = []
         self.friend_view = FriendView()
         self.friend_in_front = None
         self.pickers = []
@@ -941,6 +1015,8 @@ class Pet(QObject):
         self.brain.post = home_point(kx, ky, s, *CAT_POST) if cat else None
         self.brain.litter = home_point(kx, ky, s, *CAT_LITTER) if cat else None
         self.brain.post_h, self.brain.post_r = CAT_POST_TOP * s, 4.2 * s
+        # capra: colmo del tetto della casetta (vedi KH e KROOF in dog.frag), coi piedi appena sotto le falde
+        self.brain.roof = (*home_point(kx, ky, s, 0.0, 0.0), (KENNEL_ROOF - 3.0) * s) if self.dog.b.get("goat") else None
         self.brain.bowl = (kx + 42.2 * s, ky + 3 * s)  # ciotola davanti a destra della cuccia (vedi dog.frag)
         self.brain.water = (kx - 36.6 * s, ky + 5.5 * s)  # acqua davanti a sinistra
 
@@ -959,7 +1035,7 @@ class Pet(QObject):
         self.view.dog, self.view.rig = self.dog, rig
         self.view.move(int(self.brain.x - w / 2), int(self.brain.y + self.dog.below - h))
         # chi è più in basso è più vicino a te; il gatto sul tiragraffi sta sempre davanti al palo
-        in_front = self.brain.y >= self.kennel_pos[1] or self.brain.activity in ("climb", "post", "litter")
+        in_front = self.brain.y >= self.kennel_pos[1] or self.brain.activity in ("climb", "post", "litter", "roof")
         if in_front != self.dog_in_front:
             self.dog_in_front = in_front
             (self.view if in_front else self.kennel).raise_()
@@ -976,6 +1052,7 @@ class Pet(QObject):
             self.view.raise_()  # tornato a terra: il gatto ci cammina sopra
         self.toy_on_top, self._front_seen = held, self.dog_in_front
         self.show_visitors()
+        self.show_droppings()
         self.send_window_moves()
         for name in self.brain.sfx:
             self.sound.play(name)
@@ -986,6 +1063,13 @@ class Pet(QObject):
             self.kennel.update()
         for w in self.snow:
             w.step(dt)
+
+    def show_droppings(self):
+        drops = self.brain.droppings
+        while len(self.dropping_windows) < len(drops):
+            self.dropping_windows.append(DroppingWindow())
+        for i, w in enumerate(self.dropping_windows):
+            w.follow(drops[i] if i < len(drops) else None, self.brain.t)
 
     def show_visitors(self):
         critters = self.brain.critters
@@ -1139,7 +1223,8 @@ class Pet(QObject):
             return
         if self.chat is None:
             b = self.dog.b
-            self.chat = GeminiChat(self.api_key(), system_prompt(b["label"], b["personality"], self.cfg["name"], b.get("cat", False)),
+            self.chat = GeminiChat(self.api_key(), system_prompt(b["label"], b["personality"], self.cfg["name"], b.get("cat", False),
+                                                                  b.get("goat", False)),
                                    self.cfg["model"])
         name = self.cfg["name"].strip().lower()
         if name and name in text.lower():
@@ -1190,10 +1275,16 @@ class Pet(QObject):
         if self.brain.cat:  # giochi da gatto
             menu.addAction("Lancia il gomitolo", lambda: self.pick_throw("yarn"))
             menu.addAction("Carica il topolino", lambda: self.pick_throw("mouse"))
+        elif self.brain.goat:  # la capra non riporta: le mele se le mangia
+            menu.addAction("Lancia una mela", lambda: self.pick_throw("apple"))
+            menu.addAction("Sali sul tetto della casetta", lambda: self.brain.start_roof(run=True))
+            clean = menu.addAction("Pulisci i ricordini", lambda: setattr(self.brain, "droppings", []))
+            clean.setEnabled(bool(self.brain.droppings))
         else:
             menu.addAction("Tira rametto", lambda: self.pick_throw("stick"))
             menu.addAction("Lancia pallina", lambda: self.pick_throw("ball"))
-        menu.addAction("Sali sul tiragraffi" if self.brain.cat else "Torna nella cuccia", self.brain.go_home)
+        menu.addAction("Sali sul tiragraffi" if self.brain.cat else "Torna nella casetta" if self.brain.goat
+                       else "Torna nella cuccia", self.brain.go_home)
         menu.addSeparator()
         xmas = menu.addAction("Modalità Natale (neve, Babbo Natale, cuccia addobbata)")
         xmas.setCheckable(True)
@@ -1204,7 +1295,8 @@ class Pet(QObject):
         play.setChecked(self.cfg["windows"])
         play.setEnabled(self.bridge is not None)
         play.triggered.connect(self.toggle_windows)
-        menu.addAction("Nome del gatto…" if self.brain.cat else "Nome del cane…", self.ask_name)
+        menu.addAction("Nome del gatto…" if self.brain.cat else "Nome della capra…" if self.brain.goat
+                       else "Nome del cane…", self.ask_name)
         snd = menu.addAction("Suoni")
         snd.setCheckable(True)
         snd.setChecked(self.cfg["sounds"])
@@ -1220,7 +1312,7 @@ class Pet(QObject):
 
     def pick_throw(self, kind):
         """Copre gli schermi con un velo: il clic sceglie dove cade il giocattolo."""
-        what = dict(stick="il rametto", ball="la pallina", yarn="il gomitolo", mouse="il topolino")[kind]
+        what = dict(stick="il rametto", ball="la pallina", yarn="il gomitolo", mouse="il topolino", apple="la mela")[kind]
         self.close_chat()
 
         def done(pos=None):
@@ -1285,6 +1377,7 @@ class Pet(QObject):
         self.kennel.update()
         self._mask = None
         self.chat = None  # nuova personalità, nuova conversazione
+        self.brain.droppings = []  # i ricordini erano della capra
         self.place_kennel()
         if save:
             save_config(self.cfg)

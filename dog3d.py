@@ -67,6 +67,18 @@ BREEDS = {
                     "le coccole quando decidi tu, dormire al sole, fare le fusa e farti capire chi comanda in casa",
         greeting="Mrrr? Ah, sei tu. Va bene, ti ascolto.", greet_action="meow",
     ),
+    # Gina, la capretta nana delle foto: davanti castana con riga nera sul dorso e maschera nera sul muso,
+    # dietro bianca, zampe nere con calzini bianchi, cornetti all'indietro, orecchie dritte di lato, collare
+    "gina": dict(
+        label="Gina (capra)", goat=True, Hs=31, rc=11, rh=10, Lb=30, R=7.6, muzzle=9.5, neck=12.5,
+        neckR=5.4, tail=8, tailR=1.9, tailFur=0.6, legR=2.2, fur=0.3, ear="goat", earLen=1.55, tailBias=0.4,
+        thigh=0.6, tail_kind="goat", pattern=7, coat="#9C5F30", coat2="#1C1510", mark="#F3F0E8",
+        roof="#6E5B44", wood="#B48C58", independence=0.6, kscale=1.0,
+        personality="una capretta nana femmina, castana e bianca, curiosa, golosa e testarda; mangeresti di tutto "
+                    "(anche i fogli e i cavi), ami arrampicarti sulle cose, saltellare e brucare l'erba, e quando "
+                    "qualcosa non ti va lo fai capire con una testata",
+        greeting="Beeeh! Hai qualcosa da mangiare? No? Va bene, dimmi pure.", greet_action="bleat",
+    ),
 }
 DEFAULT_BREED = "maremmano"
 # andature: sfasamento di ogni zampa (anteriore vicina, anteriore lontana, posteriore vicina, posteriore lontana)
@@ -270,6 +282,9 @@ class Dog:
                 wrist_s = add(foot_s, (-0.04 * b["Hs"], self.pastern, 0))
                 foot_l = (top[0] + self.fU + self.fL * 0.85, r2 * 0.9, side * rc * 0.42)
                 wrist_l = add(foot_l, (-self.pastern - 1, 0.6, 0))
+                if b.get("goat"):  # la capra sdraiata si inginocchia: ginocchio avanti a terra, zoccolo piegato sotto il petto
+                    wrist_l = (top[0] + self.fU * 0.75, r2 * 1.1, side * rc * 0.45)
+                    foot_l = (top[0] - self.fL * 0.1, r2 * 0.9, side * rc * 0.5)
                 if P["dig"] > 0.01:  # scava: zampe che raspano a turno
                     ph = self.t * 16 + (0 if side > 0 else math.pi)
                     foot_s = add(foot_s, (math.sin(ph) * stride * 0.45 * P["dig"], max(0.0, math.cos(ph)) * 4 * P["dig"], 0))
@@ -329,7 +344,8 @@ class Dog:
         head_yaw, head_pitch = P["headYaw"], P["headPitch"]
         head_pitch += 0.1 * w_gallop * moving * math.sin(g + 0.8)  # la testa accompagna il galoppo
         head_pitch += th * 0.75  # sul palo guarda avanti, non il cielo
-        alpha = math.radians(60) - head_pitch * 0.55 + f * 0.1 - 0.25 * w_gallop * moving
+        # la capra per brucare abbassa tutto il collo, non solo la testa
+        alpha = math.radians(60) - head_pitch * (1.0 if b.get("goat") and head_pitch > 0 else 0.55) + f * 0.1 - 0.25 * w_gallop * moving
         nd = mat_vec(rot_yaw(head_yaw * 0.45), (math.cos(alpha), math.sin(alpha), 0))
         head_pos = add(neck0, mul(nd, b["neck"]))
         head_rot = mat_mul(rot_yaw(head_yaw), mat_mul(rot_pitch(head_pitch - 0.12), rot_roll(P["headRoll"])))  # testa portata alta
@@ -353,8 +369,10 @@ class Dog:
         up = max(-1.0, min(1.0, P["tailUp"] + b.get("tailBias", 0.0)))  # il maremmano porta la coda bassa
         base = {"plume": lerp(-1.1, 0.8, (up + 1) / 2), "low": lerp(-1.3, 0.6, (up + 1) / 2),
                 "thin": lerp(-0.9, 0.7, (up + 1) / 2), "curl": lerp(0.6, 1.35, (up + 1) / 2),
-                "cat": lerp(-0.45, 1.4, (up + 1) / 2) - th}[kind]  # il gatto la porta dritta, a punto interrogativo
-        curl = {"plume": 0.05, "low": -0.04 + 0.08 * up, "thin": 0.04, "curl": 0.62, "cat": 0.03 + 0.1 * max(up, 0)}[kind]
+                "cat": lerp(-0.45, 1.4, (up + 1) / 2) - th,  # il gatto la porta dritta, a punto interrogativo
+                "goat": lerp(-0.6, 1.5, (up + 1) / 2) - th}[kind]  # la capra: codina corta all'insù
+        curl = {"plume": 0.05, "low": -0.04 + 0.08 * up, "thin": 0.04, "curl": 0.62, "cat": 0.03 + 0.1 * max(up, 0),
+                "goat": 0.12}[kind]
         if kind == "low":  # punta leggermente rialzata
             curl = 0.1
         seg = b["tail"] / 5
@@ -384,6 +402,12 @@ class Dog:
                 D = norm((0.08 + 0.08 * e - 0.9 * back, 1 - 0.6 * back, side * (0.42 + 0.35 * back)))
                 N = norm(sub((1, 0, 0), mul(D, D[0])))
                 dims = (R * b["earLen"], R * 0.4, R * 0.08, 0.92)
+            elif b["ear"] == "goat":  # orecchie dritte di lato, il padiglione aperto in avanti; le muove in fretta
+                flick = math.sin(self.t * 1.3 + side * 2.1) ** 15 * 0.5  # ogni tanto uno scatto, come per scacciare le mosche
+                B = (-0.25 * R, 0.42 * R, side * 0.5 * R)
+                D = norm((-0.05 + 0.25 * e, -0.25 + 0.35 * e + flick * 0.5 + bounce, side * 1.0))
+                N = norm(sub((1, 0.35, 0), mul(D, D[0] + 0.35 * D[1])))
+                dims = (R * b["earLen"], R * 0.4, R * 0.08, 0.5)
             else:
                 back = max(-e, 0)
                 B = (-0.12 * R, 0.62 * R, side * 0.42 * R)

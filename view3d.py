@@ -106,6 +106,7 @@ def set_dog_uniforms(prog, dog, rig):
     u("uEarDim", QVector4D(*(float(x) for x in rig["ear_dims"])))
     u("uPattern", int(b["pattern"]))
     u("uCat", int(b.get("cat", False)))
+    u("uGoat", int(b.get("goat", False)))
     for k in ("coat", "coat2", "mark"):
         u("u" + k[0].upper() + k[1:], _rgb(b[k]))
     pts = [rig["chest"], rig["hip"], rig["head_pos"], *rig["legs"], *rig["tail"]]
@@ -122,6 +123,7 @@ def set_kennel_uniforms(prog, b, food=1.0, xmas=False, t=0.0):
     prog.setUniformValue("uKScale", float(b["kscale"]))
     prog.setUniformValue("uFood", float(food))
     prog.setUniformValue("uCat", int(b.get("cat", False)))
+    prog.setUniformValue("uGoat", int(b.get("goat", False)))
 
 
 def kennel_size(b, xmas=False):

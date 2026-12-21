@@ -8,10 +8,11 @@ import dog3d
 # durata (s) delle azioni "espressive" sovrapposte all'attività in corso
 ACTIONS = dict(wag=2.5, ears_up=2.0, tilt=2.0, bark=1.1, whine=2.5, bow=1.8, jump=1.2, spin=1.6, sit=4.0,
                lie=5.0, sniff=2.5, lick=1.6, yawn=2.2, happy=3.0, think=1.0, shake=1.4, scratch=2.6,
-               meow=1.2, purr=3.0, hiss=1.6)
+               meow=1.2, purr=3.0, hiss=1.6, bleat=1.3, pronk=1.4, butt=1.3, poop=2.2, graze=2.5)
 # versi delle azioni e delle attività (vedi sounds.py)
 ACTION_SOUND = dict(bark="bark", whine="whine", yawn="yawn", happy="pant", sniff="sniff", lick="lick", shake="shake",
-                    scratch="scratch", bow="yip", spin="yip", jump="yip", meow="meow", purr="purr", hiss="hiss")
+                    scratch="scratch", bow="yip", spin="yip", jump="yip", meow="meow", purr="purr", hiss="hiss",
+                    bleat="bleat", butt="snort")
 ACTIVITY_SOUND = dict(howl="howl", dig="dig", roll="pant", shake="shake", scratch="scratch", stretch="yawn",
                       petted="pant", givepaw="yip", bellyrub="pant", purring="purr", knead="purr", groom="lick")
 # il gatto non abbaia né ansima: le azioni da cane diventano versi da gatto
@@ -24,6 +25,12 @@ FREEZE = dict(front=0.45, rear=0.3, ears=1.0, eyes=1.0, tailUp=-0.4, wagAmp=0.3,
 NAP = dict(front=1.0, rear=1.0, curl=1.0, eyes=0.0, headPitch=0.85, headYaw=0.6, headRoll=0.3, ears=-0.2, tailUp=-1.0,
            wagAmp=0.0, breath=0.7)
 NAP_YAW = -2.1  # acciambellato girato così mostra il muso e la coda attorno
+# la capra: bela invece di abbaiare, saltella invece di inchinarsi, non si siede e non dà la zampa
+GOAT_ACTIONS = dict(bark="bleat", whine="bleat", happy="bleat", bow="pronk", spin="pronk", sit="lie", meow="bleat")
+GOAT_SCENES = dict(birds=4, butterfly=5, find=5, friend=3)  # friend: arriva un cane e lei lo prende a testate
+GRAZE = dict(headPitch=1.45, front=0.2, ears=0.0, tailUp=0.3, wagAmp=0.35, wagFreq=6.0)  # muso nell'erba
+# il tetto della casetta: il colmo va da davanti a dietro, lei ci sta sopra girata verso di te
+ROOF_YAW = math.atan2(math.cos(math.radians(10)), math.sin(math.radians(10)))
 THREAD_PHASES = ("reel_go", "reel", "tangle_go", "tangle", "drag", "free", "out")  # giochi col filo del gomitolo
 TOWARD_CAMERA = (0.0, math.sin(dog3d.ELEVATION), math.cos(dog3d.ELEVATION))
 # scenette che capitano da sole ogni tanto, perché non si annoi (pesi)
@@ -330,6 +337,14 @@ class Brain:
         self.post = self.litter = None  # gatto: (x, y) a terra di tiragraffi e lettiera (li mette main)
         self.post_h, self.post_r = 100.0, 4.0  # altezza della piattaforma e raggio del palo (px)
         self.napping = False            # gatto addormentato sul tiragraffi
+        self.roof = None                # capra: (x, y) a terra sotto il colmo del tetto e altezza del colmo (li mette main)
+        self.droppings = []             # capra: mucchietti di cacca, dict(x, y, h, n, t, seed, wid, off, shown)
+        self.poop_pending = False       # la cacca dell'azione "poop" in corso non è ancora caduta
+        self.poop_at = None             # sulla finestra: dopo quanti secondi lascia il ricordino
+
+    @property
+    def goat(self):
+        return bool(self.dog.b.get("goat"))
 
     @property
     def cat(self):
@@ -364,6 +379,7 @@ class Brain:
         self.perform(["ears_up"])
 
     def go_home(self, run=False):
+        self.poop_at = None
         if self.cat and self.post:  # il gatto non ha la cuccia: sale sul tiragraffi a dormire
             self.start_cat("climb", run=run, rest="sleep")
             return
@@ -376,6 +392,9 @@ class Brain:
         self.goal = None
         kind = self.rng.choices(["petted", "givepaw", "bellyrub"], weights=[45, 35, 20])[0] if not self.cat \
             else self.rng.choices(["purring", "bellyrub"], weights=[75, 25])[0]  # niente zampa: fa le fusa
+        if self.goat:  # spinge la testa contro la mano, e ogni tanto una testatina per gioco
+            kind = "nuzzle"
+            self.perform([self.rng.choice(["bleat", "butt", "wag"])])
         self.start(kind, 4.5)
 
     def throw(self, kind, tx, ty):
@@ -427,6 +446,8 @@ class Brain:
         for a in actions:
             if self.cat:
                 a = CAT_ACTIONS.get(a, a)
+            if self.goat:
+                a = GOAT_ACTIONS.get(a, a)
             if a in ACTIONS:
                 self.queue.append(a)
 
@@ -435,6 +456,7 @@ class Brain:
         self.t += dt
         self.track_cursor(cursor)
         self.follow_perch()
+        self.follow_droppings()
         if self.toy:
             self.toy.step(dt, self.areas)
             self.sfx += self.toy.events
@@ -516,6 +538,12 @@ class Brain:
                        ("roll", 3), ("meow", 3), ("nap", 7), ("perch", 10 if self.perch_spot() else 0),
                        ("drink", 1 + 4 * self.thirst if self.water else 0),
                        ("post", 8 if self.post else 0), ("climb", 6 if self.post else 0), ("litter", 3 if self.litter else 0)]
+        if self.goat:  # cose da capra: bruca, rumina, saltella, si arrampica e lascia ricordini
+            options = [("wander", 16), ("stand", 6), ("graze", 18), ("ruminate", 7), ("lie", 4), ("scratch", 3),
+                       ("stretch", 3), ("shake", 2), ("explore", 4 + 4 * ind), ("eat", 6 * self.food), ("zoom", 3),
+                       ("pronk", 6), ("bleat", 4), ("poop", 3), ("butt", 2), ("home", 4),
+                       ("perch", 12 if self.perch_spot() else 0), ("tug", 3 if self.tug_plan() else 0),
+                       ("roof", 7 if self.roof else 0), ("drink", 1 + 6 * self.thirst if self.water else 0)]
         r = self.rng.uniform(0, sum(w for _, w in options))
         for name, w in options:
             r -= w
@@ -567,6 +595,24 @@ class Brain:
             self.perform(["jump", "wag"])
         elif name in ("post", "climb", "litter"):
             self.start_cat(name)
+        elif name == "graze":  # bruca qua e là, a piccoli passi col muso nell'erba
+            self.activity, self.timer, self.count = "graze", 60.0, self.rng.randint(2, 5)
+            self.graze_next()
+        elif name == "roof":
+            self.start_roof()
+        elif name == "pronk":  # salti da capretto, con le zampe rigide e la giravolta a mezz'aria
+            self.start("stand", 3.0)
+            self.perform(["pronk", "pronk"] if self.rng.random() < 0.6 else ["pronk"])
+        elif name == "bleat":  # si ferma e ti chiama
+            self.start("stand", self.rng.uniform(3, 5))
+            self.gaze, self.gaze_timer = "camera", 2.5
+            self.perform(["bleat"])
+        elif name == "poop":
+            self.start("stand", 3.0)
+            self.perform(["poop"])
+        elif name == "butt":  # testate contro un nemico immaginario
+            self.start("stand", 3.5)
+            self.perform(["butt", "butt"])
         elif name == "meow":  # si siede e ti chiama
             self.start("sit", self.rng.uniform(3, 5))
             self.gaze, self.gaze_timer = "camera", 2.5
@@ -578,7 +624,7 @@ class Brain:
         else:
             dur = dict(stand=(3, 8), sit=(5, 14), lie=(8, 20), scratch=(2, 3), stretch=(1.6, 2.2),
                        shake=(1.2, 1.5), spin=(1.6, 2.2), dig=(2.5, 4), howl=(2.2, 3), roll=(3, 4.5),
-                       groom=(5, 10), knead=(4, 7), nap=(25, 70)).get(name, (3, 6))
+                       groom=(5, 10), knead=(4, 7), nap=(25, 70), ruminate=(15, 40)).get(name, (3, 6))
             self.start(name, self.rng.uniform(*dur))
 
     def run_activity(self, dt, T):
@@ -598,6 +644,9 @@ class Brain:
         if a in ("post", "climb", "litter"):
             self.cat_games(dt, T)
             a = self.activity
+        if a in ("graze", "roof"):
+            self.goat_games(dt, T)
+            a = self.activity
         if a in ("wander", "home", "come", "sniff") and self.goal is None:
             if a == "home":
                 # davanti alla porta, di tre quarti verso di te; se è corso qui resta sveglio un po'
@@ -614,7 +663,7 @@ class Brain:
             else:
                 self.choose()
             a = self.activity
-        if self.listening and a not in ("petted", "givepaw", "bellyrub", "purring"):
+        if self.listening and a not in ("petted", "givepaw", "bellyrub", "purring", "nuzzle"):
             a = "attend"
         POSES = dict(
             petted=dict(rear=1.0, eyes=0.12, headPitch=-0.35, headRoll=0.25 * math.sin(self.t * 1.5), ears=-0.6,
@@ -632,11 +681,20 @@ class Brain:
                        eyes=0.4, tailUp=-0.3, wagAmp=0.1),
             knead=dict(front=1.0, rear=1.0, knead=1.0, eyes=0.2, headPitch=0.1, ears=0.0, tailUp=0.0, wagAmp=0.2),
             nap=NAP,
+            # capra: rumina sdraiata (la mascella va di lato), spinge la testa contro la tua mano
+            ruminate=dict(front=1.0, rear=1.0, eyes=0.45, headPitch=0.1, headRoll=0.08 * math.sin(self.t * 0.7),
+                          jaw=0.12 * max(0.0, math.sin(self.t * 5.5)), headYaw=0.04 * math.sin(self.t * 5.5),
+                          ears=-0.1, tailUp=-0.3, wagAmp=0.05),
+            nuzzle=dict(eyes=0.3, headPitch=-0.35 + 0.15 * math.sin(self.t * 2.5), headRoll=0.25 * math.sin(self.t * 1.7),
+                        ears=-0.2, tailUp=0.6, wagAmp=0.6, wagFreq=7.0),
         )
         if a in POSES:
             T.update(POSES[a])
-            if a in ("petted", "givepaw", "bellyrub", "purring"):
+            if a in ("petted", "givepaw", "bellyrub", "purring", "nuzzle"):
                 self.gaze = "camera"
+            if a == "ruminate" and self.t > self.next_noise:
+                self.next_noise = self.t + self.rng.uniform(2.5, 4.0)
+                self.sfx.append("chew")
         if a in ("sit", "attend"):
             T["rear"] = 1.0
         if a in ("lie", "sleep"):
@@ -668,7 +726,8 @@ class Brain:
             T.update(headRoll=0.3, ears=0.7)
         if self.timer <= 0 and not self.listening:
             if a in ("attend", "sleep", "sniffing", "stand", "sit", "lie", "scratch", "stretch", "shake", "spin",
-                     "petted", "givepaw", "bellyrub", "dig", "howl", "roll", "purring", "groom", "knead", "nap"):
+                     "petted", "givepaw", "bellyrub", "dig", "howl", "roll", "purring", "groom", "knead", "nap",
+                     "ruminate", "nuzzle"):
                 if a == "roll":
                     self.perform(["shake"])
                 if a == "dig":
@@ -744,6 +803,9 @@ class Brain:
         if ph in THREAD_PHASES:
             self.thread_games(dt, T, toy, ph)
             return
+        if ph == "munch":
+            self.munch(T)
+            return
         if ph == "watch":  # segue il volo con lo sguardo, poi parte di corsa
             T.update(ears=1.0, tailUp=0.8, wagAmp=0.5, wagFreq=4.0, front=0.35)
             if self.cat:  # il gatto prima si immobilizza e lo fissa
@@ -772,6 +834,9 @@ class Brain:
                 self.goal = None
             if self.goal is None and toy.state == "rest":  # arrivato: muso sul giocattolo
                 self.face(toy.x, toy.y)
+                if self.goat:  # la capra non riporta niente: se lo mangia
+                    self.phase, self.phase_t = "munch", 0.0
+                    return
                 nudge = a == "play" and self.count > 0
                 if self.cat and nudge and toy.kind == "yarn" and len(toy.thread) > 20 and self.rng.random() < 0.55:
                     self.start_thread_game(toy)  # invece della zampata gioca col filo
@@ -974,7 +1039,8 @@ class Brain:
     def scene(self, kind=None, item=None):
         """Comincia una scenetta: visita di uccellini, gatto, farfalla o di un cane amico, oppure trova qualcosa."""
         if kind is None:
-            weights = dict(CAT_SCENES if self.cat else SCENES, **(XMAS_SCENES if self.xmas else {}))
+            weights = dict(CAT_SCENES if self.cat else GOAT_SCENES if self.goat else SCENES,
+                           **(XMAS_SCENES if self.xmas else {}))
             kind = self.rng.choices(list(weights), weights=list(weights.values()))[0]
         i = self.here()
         if kind == "friend" and not self.exits(self.x, self.y):
@@ -1007,7 +1073,7 @@ class Brain:
             f.next_scene = f.next_bark = 1e9
             f.activity, f.timer = "visit", 1e9
             side = 1 if ex > self.x else -1
-            f.go(self.x + side * (190 if self.cat else 80), self.y + 8)
+            f.go(self.x + side * (190 if self.cat else 170 if self.goat else 80), self.y + 8)
             self.friend_leaving = False
             self.activity, self.timer = "friend", 120.0
             self.perform(["ears_up", "wag"])
@@ -1028,7 +1094,8 @@ class Brain:
             self.perform(["ears_up", "tilt"])
         else:
             x, y = self.spot_away(i, 200)
-            self.toy = Toy(item or ("yarn" if self.cat else rng.choice(["bone", "sock", "ball"])), x, y)
+            self.toy = Toy(item or ("yarn" if self.cat else rng.choice(["apple", "apple", "sock"]) if self.goat
+                                    else rng.choice(["bone", "sock", "ball"])), x, y)
             self.toy.state = "rest"
             self.dog.carry = 0
             self.activity, self.timer, self.count = "find", 90.0, rng.randint(2, 3)
@@ -1172,6 +1239,9 @@ class Brain:
         if self.cat:
             self.hiss_at_dog(T, ph)
             return
+        if self.goat:
+            self.butt_dog(T, ph)
+            return
         f = self.friend
         if f is None:
             self.perform(["whine"] if ph == "bye" else ["wag"])
@@ -1278,10 +1348,14 @@ class Brain:
             self.face(toy.x, toy.y)
             self.sfx.append("sniff")
             self.phase, self.phase_t = "sniff", 0.0
+        elif ph == "munch":
+            self.munch(T)
         elif ph == "sniff":
             T.update(headPitch=0.9, headYaw=0.2 * math.sin(self.t * 6), jaw=0.0, tongue=0.0, ears=0.4)
             if self.phase_t > 1.6:
-                if toy.kind in ("ball", "yarn"):  # una pallina! ci gioca come con quella della cuccia
+                if self.goat:  # qualunque cosa sia, si mangia
+                    self.phase, self.phase_t = "munch", 0.0
+                elif toy.kind in ("ball", "yarn"):  # una pallina! ci gioca come con quella della cuccia
                     self.origin = self.home[:2]
                     self.activity, self.phase, self.count = "play", "chase", self.rng.randint(2, 4)
                     self.perform(["bow"])
@@ -1346,6 +1420,9 @@ class Brain:
     # ------------------------------------------------------------ gatto: tiragraffi e lettiera
     def cat_face(self, T):
         """Il gatto non ansima: bocca e lingua solo per miagolare, sbadigliare, mangiare, bere e leccarsi."""
+        if self.goat:
+            self.goat_face(T)
+            return
         if not self.cat:
             return
         ov = {o[0] for o in self.overlays}
@@ -1475,6 +1552,184 @@ class Brain:
         if self.activity != "climb":
             self.napping = False
 
+    # ------------------------------------------------------------ capra: brucare, il tetto della casetta, testate, cacca
+    def goat_face(self, T):
+        """La capra non ansima e non si siede come un cane: o in piedi o sdraiata con le zampe piegate sotto."""
+        ov = {o[0] for o in self.overlays}
+        if not (ov & {"lick", "yawn"} or self.activity == "drink"):
+            T["tongue"] = 0.0
+        if not (ov & {"bleat", "yawn", "graze", "lick"} or self.activity in ("eat", "drink", "ruminate", "tug", "graze")
+                or self.phase == "munch" or self.dog.carry):
+            T["jaw"] = 0.0
+        T["paw"] = T["belly"] = 0.0
+        if T["rear"] > 0.5 and T["front"] < 0.5:  # "seduta": sul tetto e in casetta si sdraia, altrove resta in piedi
+            T["rear"] = T["front"] = 1.0 if self.activity in ("sit", "lie", "sleep") else 0.0
+
+    def graze_next(self):
+        """Prossimo ciuffo d'erba: pochi passi più in là."""
+        a, d = self.rng.uniform(0, math.tau), self.rng.uniform(25, 70)
+        x, y = self.x + math.cos(a) * d, self.y + math.sin(a) * d * 0.5
+        i = self.here()
+        self.go(*self.areas.clamp(i, x, y, *self.margins()))
+        self.phase, self.phase_t = "step", 0.0
+
+    def munch(self, T):
+        """Mela, calzino o quello che è: lo mangia lì per terra, sgranocchiando."""
+        T.update(GRAZE)
+        T["jaw"] = 0.3 * max(0.0, math.sin(self.t * 9))
+        if self.t > self.next_noise:
+            self.next_noise = self.t + 0.7
+            self.sfx.append("crunch")
+        if self.phase_t > 3.5:
+            self.toy = None  # finito, non resta niente
+            self.perform(["bleat", "wag"])
+            self.start("stand", 2.5)
+
+    def start_roof(self, run=False):
+        """Va davanti alla casetta per saltare sul tetto."""
+        self.poop_at = None
+        self.go(self.home[0], self.home[1], run=run)
+        self.activity, self.timer, self.phase, self.phase_t = "roof", 90.0, "go", 0.0
+
+    def goat_games(self, dt, T):
+        a, ph = self.activity, self.phase
+        self.phase_t = getattr(self, "phase_t", 0.0) + dt
+        if a == "graze":
+            if ph == "step" and self.goal is None:
+                self.phase, self.phase_t = "bite", 0.0
+            elif ph == "bite":  # strappa l'erba e mastica
+                T.update(GRAZE)
+                T["jaw"] = 0.25 * max(0.0, math.sin(self.t * 8))
+                if self.t > self.next_noise:
+                    self.next_noise = self.t + 1.2
+                    self.sfx.append("chew")
+                if self.phase_t > self.rng.uniform(2.5, 4.0):
+                    self.count -= 1
+                    if self.count <= 0:
+                        self.start("stand", 2.0)
+                    else:
+                        self.graze_next()
+            if self.phase == "step":
+                T.update(headPitch=1.1, ears=0.1)  # cammina col muso basso
+            return
+        rx, ry, H = self.roof
+        if ph == "go":
+            if self.goal is None:
+                self.face(rx, ry)
+                self.from_xy = (self.x, self.y)
+                self.phase, self.phase_t = "aim", 0.0
+            return
+        if ph == "aim":  # si prepara: si abbassa sulle zampe e guarda in su
+            T.update(rear=0.35, front=0.3, headPitch=-0.4, ears=0.8, tailUp=0.8)
+            if self.phase_t > 0.6:
+                self.phase, self.phase_t = "up", 0.0
+                self.sfx.append("yip")
+        elif ph == "up":  # balzo sul colmo del tetto
+            k = min(self.phase_t / 0.7, 1.0)
+            e = k * k * (3 - 2 * k)
+            self.x, self.y = lerp(self.from_xy[0], rx, e), lerp(self.from_xy[1], ry, e)
+            self.dog.yaw_target = nearest_angle(self.dog.yaw, ROOF_YAW)
+            T.update(hop=H * e + 30 * math.sin(math.pi * k), rear=0.2, front=0.2, ears=0.7, tailUp=0.9)
+            if k >= 1.0:
+                self.sfx.append("thud")
+                self.phase, self.phase_t = "top", 0.0
+                self.timer = self.rng.uniform(12, 30)
+                self.top_pose = self.rng.choice(["stand", "stand", "lie"])
+                self.perform(["bleat"])  # regina della casetta
+        elif ph == "top":
+            T["hop"] = H
+            self.dog.yaw_target = nearest_angle(self.dog.yaw, ROOF_YAW)
+            if self.top_pose == "lie":
+                T.update(front=1.0, rear=1.0)
+                T["hop"] = H - 0.35 * self.dog.b["rc"]  # sdraiata si appoggia sulle falde
+            else:
+                T.update(ears=0.6, tailUp=0.6, wagAmp=0.4, wagFreq=7.0)
+            if self.timer <= 0:
+                self.from_x, self.side = self.x, self.rng.choice((-1, 1))
+                self.phase, self.phase_t = "down", 0.0
+        elif ph == "down":  # giù di lato, con un saltello
+            k = min(self.phase_t / 0.55, 1.0)
+            T["hop"] = H * (1 - k * k) + 14 * math.sin(math.pi * k)
+            T.update(rear=0.3, front=0.2, tailUp=0.8)
+            self.x = self.from_x + self.side * 70 * k
+            self.dog.yaw_target = nearest_angle(self.dog.yaw, 0.0 if self.side > 0 else math.pi)
+            if k >= 1.0:
+                self.sfx.append("thud")
+                self.start("stand", 1.5)
+                self.perform(["pronk"])
+
+    def butt_dog(self, T, ph):
+        """Arriva un cane: lei lo fissa, abbassa le corna, raspa, carica e gli dà una testata. Il cane scappa."""
+        f = self.friend
+        if f is None:
+            self.perform(["bleat"])
+            self.start("stand", 2.0)
+            return
+        self.focus, self.gaze, self.gaze_timer = (f.x, f.y, 0.0), "guest", 0.5
+        if not self.friend_leaving:
+            f.focus, f.gaze, f.gaze_timer = (self.x, self.y, 0.0), "guest", 0.5
+        if ph == "notice":
+            self.face(f.x, f.y)
+            T.update(ears=1.0, tailUp=0.8, headPitch=-0.2)
+            self.proud_bleat = False
+            if self.phase_t > 1.5 and f.goal is None:
+                self.perform(["bleat"])
+                self.phase, self.phase_t = "aim", 0.0
+        elif ph == "aim":  # testa bassa, corna avanti, raspa per terra
+            self.face(f.x, f.y)
+            T.update(headPitch=1.15, front=0.3, ears=-0.7, tailUp=1.0, dig=0.7 if self.phase_t < 1.4 else 0.0)
+            if self.phase_t < 0.05:
+                self.sfx.append("snort")
+            if self.phase_t > 2.2:
+                side = 1 if f.x > self.x else -1
+                self.go(f.x - side * self.reach() * 0.9, f.y, run=True)
+                self.phase, self.phase_t = "charge", 0.0
+        elif ph == "charge":
+            T.update(headPitch=1.1, ears=-0.7, tailUp=1.0)
+            if self.goal is None or self.phase_t > 3:
+                self.goal = None
+                self.perform(["butt"])
+                f.perform(["whine"])
+                f.dog.yaw_target += math.pi  # si gira e scappa
+                self.send_friend_away()
+                f.run = True
+                self.phase, self.phase_t = "proud", 0.0
+        else:  # fiera, lo guarda scappare
+            T.update(ears=0.8, tailUp=1.0, headPitch=-0.2, wagAmp=0.6, wagFreq=8.0)
+            if 1.5 < self.phase_t and not getattr(self, "proud_bleat", False):
+                self.proud_bleat = True
+                self.perform(["bleat"])
+
+    def lay(self):
+        """Palline di cacca: cadono da sotto la coda e restano lì. Sulla finestra restano attaccate al bordo."""
+        b, yaw = self.dog.b, self.dog.yaw
+        back = b["Lb"] * 0.55 + b["rh"] * 0.8
+        x, y = self.x - math.cos(yaw) * back, self.y - math.sin(yaw) * back * 0.5
+        d = dict(x=x, y=y, h=b["Hs"] + b["rh"] * 0.4, n=self.rng.randint(6, 10), t=self.t, seed=self.rng.random(),
+                 wid=None, off=0.0, shown=True)
+        w = self.find_window(self.perch[0]) if self.perch else None
+        if w:
+            x = min(max(x, w["x"] + 6), w["x"] + w["w"] - 6)
+            d.update(x=x, y=w["y"], wid=w["id"], off=x - w["x"])
+        self.droppings = (self.droppings + [d])[-30:]
+        self.sfx.append("plop")
+
+    def follow_droppings(self):
+        """I ricordini sulle finestre le seguono, si nascondono se un'altra finestra le copre e spariscono con loro;
+        quelli a terra dopo qualche minuto si seccano e se ne vanno."""
+        keep = []
+        for d in self.droppings:
+            if d["wid"] is not None:
+                w = self.find_window(d["wid"])
+                if w is None:
+                    continue
+                d["x"], d["y"] = w["x"] + d["off"], w["y"]
+                d["shown"] = self.window_at(d["x"], w["y"] + 2) is w
+            elif self.t - d["t"] > 300:
+                continue
+            keep.append(d)
+        self.droppings = keep
+
     # ------------------------------------------------------------ finestre
     def window_at(self, x, y):
         """Finestra visibile in quel punto (la più in alto), oppure None."""
@@ -1571,6 +1826,13 @@ class Brain:
                 self.timer = self.rng.uniform(10, 25)
                 self.sit_pose = self.rng.choice(["sit", "sit", "lie"])
                 self.perform(["wag"])
+                # la capra in cima alla finestra ci lascia quasi sempre il ricordino
+                self.poop_at = self.rng.uniform(2.0, 5.0) if self.goat and self.rng.random() < 0.8 else None
+            elif ph == "sit" and self.poop_at is not None and self.phase_t > self.poop_at:
+                self.poop_at = None
+                self.sit_pose = "sit"  # si alza per farla
+                self.perform(["poop", "bleat"])
+                self.timer = max(self.timer, ACTIONS["poop"] + 3.0)
             elif ph == "sit":
                 T["rear"] = 1.0
                 if self.sit_pose == "lie":
@@ -1621,6 +1883,8 @@ class Brain:
             self.overlays.append([name, 0.0, ACTIONS[name]])
             if name in ACTION_SOUND:
                 self.sfx.append(ACTION_SOUND[name])
+            if name == "poop":
+                self.poop_pending = True
             if name == "spin":
                 self.dog.yaw_target += math.tau
         for ov in self.overlays:
@@ -1667,6 +1931,33 @@ class Brain:
                 T.update(jaw=0.85 * math.sin(math.pi * min(k * 1.4, 1.0)) ** 0.6, headPitch=-0.2, ears=0.6, tailUp=0.8)
             elif name == "purr":  # occhi socchiusi: il "bacio" lento dei gatti
                 T.update(eyes=0.25, ears=0.0, tailUp=0.7, wagAmp=0.15)
+            elif name == "bleat":  # muso in alto, bocca che trema
+                T.update(jaw=(0.55 + 0.15 * math.sin(tau * 45)) * math.sin(math.pi * min(k * 1.2, 1.0)) ** 0.5,
+                         headPitch=-0.35, ears=0.3, tailUp=0.8, wagAmp=0.5, wagFreq=8.0)
+            elif name == "pronk":  # balzo a zampe rigide con la schiena che si torce
+                T["hop"] += 34 * math.sin(math.pi * k)
+                T.update(headRoll=0.5 * math.sin(math.pi * k), headYaw=-0.4 * math.sin(math.pi * k),
+                         ears=0.8, tailUp=1.0, wagAmp=0.6, wagFreq=9.0, shake=0.25 * math.sin(math.pi * k))
+                if tau < dt * 1.5:
+                    self.dog.yaw_target += self.rng.choice((-0.9, 0.9))  # atterra girata
+                if k > 0.95 and tau - dt <= dur * 0.95:
+                    self.sfx.append("thud")
+            elif name == "butt":  # abbassa la testa, poi testata in avanti
+                if k < 0.55:
+                    T.update(headPitch=1.15, front=0.35, ears=-0.7, tailUp=0.9)
+                else:
+                    T["hop"] += 6 * math.sin(math.pi * (k - 0.55) / 0.45)
+                    T.update(headPitch=0.6 - 1.0 * math.sin(math.pi * (k - 0.55) / 0.45), ears=-0.4, tailUp=0.9)
+                    if tau - dt < dur * 0.55:
+                        self.sfx.append("thud")
+            elif name == "graze":
+                T.update(GRAZE)
+                T["jaw"] = 0.2 * max(0.0, math.sin(tau * 9))
+            elif name == "poop":  # coda su, si accuccia appena; a metà le palline cadono
+                T.update(tailUp=1.0, wagAmp=0.0, rear=0.3, front=0.0, ears=0.2, eyes=0.6)
+                if k > 0.4 and self.poop_pending:
+                    self.poop_pending = False
+                    self.lay()
             elif name == "hiss":  # gobba, orecchie piatte, bocca aperta, coda gonfia e dritta
                 T.update(jaw=0.75 * math.sin(math.pi * min(k * 1.3, 1.0)) ** 0.4, ears=-1.0, arch=1.0, headPitch=-0.1,
                          tailUp=1.0, wagAmp=0.0)
@@ -1860,7 +2151,7 @@ class Brain:
         elif self.run:  # rincorre, corre a casa: galoppo se è lontano, poi trotto e passo per arrivare
             want = 250 if left > 260 else 120 if left > 60 else 50
         else:
-            want = 16 if self.activity == "sniff" else (13 if self.cat else 24) if self.phase == "stalk" else 46
+            want = 16 if self.activity in ("sniff", "graze") else (13 if self.cat else 24) if self.phase == "stalk" else 46
         P = self.dog.p
         standing = max(0.0, 1.0 - 2.5 * max(P["rear"], P["front"], P["belly"]))  # non striscia: parte quando è in piedi
         if self.cat and self.phase == "stalk" and self.activity == "guard":

@@ -32,6 +32,7 @@ uniform vec3 uCoat, uCoat2, uMark;
 uniform vec3 uBoundC;
 uniform float uBound;
 uniform int uCat;            // 1: gatto (testa, mantello) e, nella scena 1, lettiera e tiragraffi al posto della cuccia
+uniform int uGoat;           // 1: capra (corna, occhi a pupilla orizzontale, collare) e, nella scena 1, fieno nella mangiatoia
 
 uniform vec3 uWood, uRoof;
 uniform float uKScale;
@@ -118,7 +119,8 @@ vec3 toHead(vec3 p) { return transpose(uHeadRot) * (p - uHeadPos); }
 // occhi a mandorla rivolti in avanti, verso il muso, come nei cani veri
 vec3 eyeC(float sg) {
     return uCat == 1 ? vec3(0.56 * uHeadR, 0.12 * uHeadR, sg * 0.33 * uHeadR)  // gatto: occhioni rivolti avanti
-                     : vec3(0.63 * uHeadR, 0.2 * uHeadR, sg * 0.38 * uHeadR);
+         : uGoat == 1 ? vec3(0.42 * uHeadR, 0.24 * uHeadR, sg * 0.5 * uHeadR)   // capra: occhi sui lati della testa
+                      : vec3(0.63 * uHeadR, 0.2 * uHeadR, sg * 0.38 * uHeadR);
 }
 
 // testa del gatto: cranio tondo, guance larghe, canna del naso corta, cuscinetti dei baffi e mento che si apre
@@ -264,6 +266,23 @@ vec2 mapDog(vec3 pw) {
     }
     }
     for (int i = 0; i < 2; i++) res = opU(res, vec2(sdEar(q, i) - uFur * 0.15, 9.0));
+    if (uGoat == 1) {
+        // cornetti che partono dalla fronte e piegano all'indietro
+        vec3 hq = vec3(q.x, q.y, abs(q.z));
+        vec3 h0 = vec3(0.05 * R, 0.62 * R, 0.2 * R), h1 = vec3(-0.25 * R, 1.08 * R, 0.25 * R), h2 = vec3(-0.68 * R, 1.3 * R, 0.29 * R);
+        float horn = smin(sdRoundCone(hq, h0, h1, 0.15 * R, 0.1 * R), sdRoundCone(hq, h1, h2, 0.1 * R, 0.035 * R), 0.05 * R);
+        res = opU(res, vec2(horn, 36.0));
+        // collare di cuoio attorno al collo, con l'anello della catena sotto la gola
+        vec3 na = normalize(neckEnd - uNeck0), nc = mix(uNeck0, neckEnd, 0.62);
+        vec3 d = p - nc;
+        float hh = dot(d, na);
+        float rr = mix(uNeckR, R * 0.62, 0.62) * 0.98;
+        float collar = length(vec2(length(d - na * hh) - rr, hh * 0.45)) - 1.0;
+        vec3 down = normalize(vec3(0.0, -1.0, 0.0) - na * dot(vec3(0.0, -1.0, 0.0), na));
+        vec3 rq = d - down * (rr + 2.2);
+        float ring = length(vec2(length(rq.xy) - 1.8, rq.z)) - 0.5;
+        res = opU(res, vec2(min(collar, ring), 37.0));
+    }
     if (uCarry == 1) res = opU(res, vec2(length(q - vec3(0.5 * R + M * 0.7, -0.42 * R, 0.0)) - 0.34 * R, 13.0));
     if (uCarry == 2) res = opU(res, vec2(sdRoundCone(q, vec3(0.45 * R + M * 0.6, -0.42 * R, -2.2 * R),
                                                      vec3(0.45 * R + M * 0.6, -0.36 * R, 2.0 * R), 0.13 * R, 0.1 * R), 14.0));
@@ -375,7 +394,9 @@ vec2 mapKennel(vec3 pw) {
     wbowl = max(wbowl, -sdEllipsoid(wp - vec3(0.0, 5.2, 0.0), vec3(7.6, 4.0, 7.6)));
     res = opU(res, vec2(max(wbowl, -wp.y), 15.0));
     res = opU(res, vec2(sdEllipsoid(wp - vec3(0.0, 3.4, 0.0), vec3(7.2, 0.6, 7.2)), 17.0));
-    if (uFood > 0.02) res = opU(res, vec2(sdEllipsoid(bp - vec3(0.0, 1.6 + 2.0 * uFood, 0.0), vec3(6.6, 1.6, 6.6)) - 0.4 * noise(bp * 1.5), 16.0));
+    if (uFood > 0.02 && uGoat == 1)  // capra: mucchio di fieno che spunta dalla ciotola
+        res = opU(res, vec2(sdEllipsoid(bp - vec3(0.0, 2.5 + 3.0 * uFood, 0.0), vec3(8.0, 1.5 + 3.5 * uFood, 8.0)) - 0.9 * noise(bp * vec3(2.0, 0.7, 2.0)), 16.0));
+    else if (uFood > 0.02) res = opU(res, vec2(sdEllipsoid(bp - vec3(0.0, 1.6 + 2.0 * uFood, 0.0), vec3(6.6, 1.6, 6.6)) - 0.4 * noise(bp * 1.5), 16.0));
     return vec2(res.x * s, res.y);
 }
 
@@ -482,6 +503,23 @@ vec3 dogAlbedo(vec3 pw, float m) {
         vec3 iris = mix(vec3(0.45, 0.42, 0.1), vec3(0.78, 0.68, 0.22), smoothstep(0.5, 0.95, c));
         return lin(c < 0.45 ? vec3(0.05, 0.04, 0.02) : slit < 0.07 + 0.05 * (1.0 - uEyeOpen) && c > 0.6 ? vec3(0.02) : iris);
     }
+    if (uGoat == 1 && m == 6.0) {  // occhio di capra: iride ambra chiara, pupilla a rettangolo orizzontale
+        vec3 ec = eyeC(sign(q.z));
+        vec3 v = normalize(q - ec);
+        vec3 f = normalize(vec3(0.55, 0.05, sign(q.z) * 0.85));  // occhi sui lati della testa
+        float c = dot(v, f);
+        if (dot(v, normalize(vec3(0.5, 0.6, sign(q.z) * 0.6))) > 0.985) return vec3(0.9);
+        float side = dot(v, normalize(cross(f, vec3(0.0, 1.0, 0.0))));
+        float up = dot(v, normalize(cross(cross(f, vec3(0.0, 1.0, 0.0)), f)));
+        bool pupil = c > 0.75 && abs(up) < 0.1 && abs(side) < 0.42;
+        vec3 iris = mix(vec3(0.55, 0.42, 0.18), vec3(0.85, 0.7, 0.35), smoothstep(0.55, 0.95, c));
+        return lin(pupil ? vec3(0.02) : c > 0.5 ? iris : vec3(0.05, 0.04, 0.03));
+    }
+    if (m == 36.0) {  // corno: grigio, con anelli di crescita
+        float ring = smoothstep(0.3, 0.5, abs(fract(q.y / (0.09 * R)) - 0.5));
+        return lin(vec3(0.42, 0.4, 0.38)) * (0.8 + 0.25 * ring) * (0.85 + 0.2 * noise(q * 2.0));
+    }
+    if (m == 37.0) return lin(vec3(0.55, 0.12, 0.08)) * (0.85 + 0.2 * noise(p * 2.0));  // collare rosso scuro
     if (m == 5.0) {  // naso: narici scure e tartufo leggermente granuloso
         vec3 nq = q - vec3(0.6 * R + uMuzzle, -0.08 * R, 0.0);
         float nostril = smoothstep(0.07 * R, 0.035 * R, length(vec2(nq.y + 0.04 * R, abs(nq.z) - 0.11 * R))) * step(0.08 * R, nq.x);
@@ -585,20 +623,58 @@ vec3 dogAlbedo(vec3 pw, float m) {
             stripe = smoothstep(0.2, 0.7, sin(d / (uTailR * 1.6))) * 0.85 + smoothstep(uTailR * 3.0, 0.0, length(p - uTail[5])) * 0.6;
         }
     }
+    float blk = 0.0;  // capra: quantità di nero (riga sul dorso, maschera, zampe)
+    if (uPattern == 7) {  // Gina: davanti castana, dietro bianca; riga nera sul dorso, maschera nera, zampe nere a calzini bianchi
+        float split = mix(uHip.x, uChest.x, 0.42) + (noise(p * 0.12) - 0.5) * rc * 0.9;
+        if (m == 1.0) {
+            w = smoothstep(split + rc * 0.1, split - rc * 0.1, p.x + edge * rc * 0.5);  // il bianco del posteriore
+            float top = mix(uHip.y + uBodyR.y * 0.8, uChest.y + rc * 0.9, clamp((p.x - uHip.x) / (uChest.x - uHip.x), 0.0, 1.0));
+            blk = smoothstep(rc * 0.35, rc * 0.15, abs(p.z)) * smoothstep(top - rc * 0.55, top - rc * 0.2, p.y) * (1.0 - w);
+            blk = max(blk, smoothstep(uNeck0.x + rc * 0.3, uNeck0.x + rc * 0.6, p.x) * step(abs(p.z), rc * 0.4)
+                           * smoothstep(uNeck0.y + rc * 0.2, uNeck0.y + rc * 0.6, p.y));  // la riga continua sul collo
+        }
+        if (m == 4.0) {
+            // fronte e canna del naso nere, ai lati due strisce chiare dagli occhi al muso, punta del muso scura
+            float hw = mix(0.2 * R, 0.32 * R, smoothstep(0.2 * R, 0.9 * R, q.x));
+            blk = smoothstep(hw + 0.06 * R, hw - 0.02 * R, abs(q.z)) * step(-0.1 * R, q.y + q.x * 0.2) * step(-0.2 * R, q.x);
+            float band = smoothstep(0.1 * R, 0.03 * R, abs(abs(q.z) - hw - 0.12 * R)) * step(0.15 * R, q.x) * step(-0.2 * R, q.y);
+            w = 0.6 * band;
+            blk = max(blk, smoothstep(0.6 * R + uMuzzle * 0.6, 0.6 * R + uMuzzle, q.x));
+            blk = max(blk, smoothstep(-0.35 * R, -0.55 * R, q.y) * step(0.3 * R, q.x));  // mento scuro
+        }
+        if (m == 2.0) {  // anteriori castane in alto, posteriori bianche; poi nero, e calzini bianchi sopra lo zoccolo
+            bool rear = p.x < (uChest.x + uHip.x) * 0.5;
+            w = rear ? smoothstep(legH * 0.45, legH * 0.6, p.y) : 0.0;
+            blk = smoothstep(legH * 0.7, legH * 0.55, p.y + edge * 3.0);
+            float sock = smoothstep(uLegR.y * 2.5, uLegR.y * 2.1, p.y) * smoothstep(uLegR.y * 1.0, uLegR.y * 1.3, p.y);
+            w = max(w, sock);
+            blk *= 1.0 - sock;
+            if (p.y < uLegR.y * 1.05) return lin(vec3(0.16, 0.14, 0.13)) * (0.9 + 0.2 * noise(p * 3.0));  // zoccolo
+        }
+        if (m == 3.0) w = 1.0;  // codina bianca
+    }
     vec3 c = w >= 0.0 ? mix(coat, mark, clamp(w, 0.0, 1.0)) : mix(coat, coat2, -w);
+    if (uPattern == 7) c = mix(c, coat2, clamp(blk, 0.0, 1.0) * (1.0 - clamp(w, 0.0, 1.0) * step(0.5, w)));
     if (uPattern == 6) c = mix(mix(coat, coat2, clamp(stripe, 0.0, 1.0)), mark, clamp(w, 0.0, 1.0));
-    if (m == 2.0 && p.y < uLegR.y * 1.4) {  // dita: solchi sulla punta della zampa
+    if (m == 2.0 && p.y < uLegR.y * 1.4 && uGoat == 0) {  // dita: solchi sulla punta della zampa
         float toes = smoothstep(0.75, 1.0, abs(sin(p.z * 3.14159 / (uLegR.y * 0.55))));
         c *= 1.0 - 0.35 * toes * smoothstep(uLegR.y * 1.4, uLegR.y * 0.4, p.y);
     }
     if (m == 9.0) c = uPattern == 1 || uPattern == 6 ? coat : mix(coat, coat2, 0.75);
+    if (m == 9.0 && uGoat == 1) {  // orecchio castano con il bordo nero, dentro chiaro
+        int i = q.z > 0.0 ? 0 : 1;
+        vec3 r = q - uEarB[i], d = uEarD[i], en = uEarN[i];
+        float s = abs(dot(r, cross(d, en))) / uEarDim.y, u = dot(r, d) / uEarDim.x;
+        c = mix(coat, coat2, smoothstep(0.55, 0.8, s) * 0.85);
+        c = mix(c, lin(vec3(0.86, 0.78, 0.66)), step(0.0, dot(r, en)) * step(s, 0.55) * step(u, 0.9) * 0.8);
+    }
     if (m == 9.0 && uCat == 1) {  // dentro l'orecchio rosa
         int i = q.z > 0.0 ? 0 : 1;
         vec3 r = q - uEarB[i], d = uEarD[i], en = uEarN[i];
         float u = dot(r, d) / uEarDim.x, s = abs(dot(r, cross(d, en))) / uEarDim.y;
         c = mix(c, lin(vec3(0.93, 0.66, 0.64)), step(0.0, dot(r, en)) * step(s, (1.0 - u) * 0.6) * step(u, 0.85));
     }
-    if (m == 4.0 && uCat == 0) {  // labbra nere lungo la bocca, dall'angolo fino al naso
+    if (m == 4.0 && uCat == 0 && uGoat == 0) {  // labbra nere lungo la bocca, dall'angolo fino al naso
         float lip = smoothstep(0.07 * R, 0.02 * R, abs(q.y - MOUTH_Y * R)) * smoothstep(MOUTH_X * R, MOUTH_X * R + 0.12 * R, q.x)
                   * smoothstep(0.02 * R, -0.08 * R, abs(q.z) - mouthW(q.x, R));
         c = mix(c, vec3(0.05, 0.04, 0.04), 0.8 * lip);
@@ -607,7 +683,7 @@ vec3 dogAlbedo(vec3 pw, float m) {
         if (m == 4.0) c = mix(c, coat2, 0.45 * smoothstep(0.1 * R, -0.5 * R, q.x) * smoothstep(-0.1 * R, 0.4 * R, q.y));
         c = mix(c, coat2, 0.35 * (1.0 - n));
     }
-    if (uPattern == 6) return c * (0.94 + 0.1 * furN(p * 1.5));  // pelo corto: niente ciocche
+    if (uPattern == 6 || uPattern == 7) return c * (0.94 + 0.1 * furN(p * 1.5));  // pelo corto: niente ciocche
     return c * clamp(0.88 + 0.24 * n, 0.6, 1.2);  // il rumore del pelo non deve mai annerire
 }
 
@@ -646,6 +722,10 @@ vec3 kennelAlbedo(vec3 pw, float m) {
     if (m == 11.0 && abs(k.x) < 28.0 && abs(k.z) < 25.0 && k.y > 2.1 && k.y < 41.0) return lin(vec3(0.09, 0.06, 0.04));  // interno in ombra
     if (m == 15.0) return lin(vec3(0.72, 0.16, 0.12)) * (0.9 + 0.1 * noise(p));  // ciotola smaltata
     if (m == 17.0) return lin(vec3(0.3, 0.55, 0.8));  // acqua
+    if (m == 16.0 && uGoat == 1) {  // fieno: fili gialli e verdini incrociati
+        float st = noise(p * vec3(3.0, 0.6, 0.6)) * 0.5 + noise(p * vec3(0.6, 0.6, 3.0)) * 0.5;
+        return lin(mix(vec3(0.62, 0.55, 0.25), vec3(0.85, 0.75, 0.4), st)) * (0.7 + 0.4 * noise(p * 4.0));
+    }
     if (m == 16.0) return lin(vec3(0.5, 0.3, 0.15)) * (0.6 + 0.6 * noise(p * 2.5));  // crocchette
     if (m == 12.0) {
         float row = fract(p.y / 3.2 + 0.5 * step(0.5, fract(p.x / 7.0)));

@@ -14,7 +14,7 @@ from pathlib import Path
 import dog3d
 
 RATE = 22050
-VERSION = 3  # cambiare se si modificano sintesi o registrazioni: rigenera la cache
+VERSION = 4  # cambiare se si modificano sintesi o registrazioni: rigenera la cache
 RECORDED = Path(__file__).with_name("sounds")
 # registrazione da usare per razza: i cani grandi abbaiano col vocione, i piccoli con la voce acuta
 SOURCE = dict(bark=dict(maremmano="bark_big", golden="bark_big", collie="bark_big", dachshund="bark_small",
@@ -24,9 +24,11 @@ SHIFT = dict(maremmano=0.92, golden=1.0, collie=1.1, dachshund=1.0, shiba=1.08, 
 VOCAL = {"bark", "yip", "whine", "howl", "growl", "pant", "yawn"}
 
 # altezza della voce per razza (Hz): il maremmano ha un vocione, lo shiba strilla
-PITCH = dict(maremmano=230, golden=310, collie=400, dachshund=470, shiba=520, meticcio=450, pippi=600)
+PITCH = dict(maremmano=230, golden=310, collie=400, dachshund=470, shiba=520, meticcio=450, pippi=600, gina=520)
 # il gatto: i versi da cane diventano miagolii, fusa, trilli e soffi
 CAT_SOUND = dict(bark="meow", yip="trill", whine="meow", howl="meow", growl="hiss", pant="purr", snore="purr")
+# la capra bela, sbuffa e non ansima (pant: nessun suono)
+GOAT_SOUND = dict(bark="bleat", yip="bleat", whine="bleat", howl="bleat", growl="snort", pant="", yawn="bleat")
 
 
 # ------------------------------------------------------------------ mattoncini di sintesi
@@ -221,6 +223,25 @@ def make(name, p):
         n = int(0.9 * RATE)
         tick = [(1.0 if (i * 38 // RATE) % 2 == 0 else -1.0) * (0.6 + 0.4 * math.sin(2 * math.pi * 3 * i / RATE)) for i in range(n)]
         return envelope(mix((0.5, bandpass(tick, 900, 2)), (0.5, bandpass(noise(0.9, rng), 3500, 3))), 0.02, None, 0.2)
+    if name == "bleat":  # "mèèèh": nasale, tremolante, prima chiusa (m) poi aperta (è) e calante
+        dur = rng.uniform(0.75, 1.0)
+        src = voice(dur, lambda t: p * (1.05 - 0.15 * t / dur) * (1 + 0.07 * math.sin(2 * math.pi * 7.5 * t)), 9, 0.12, rng)
+        vow_e = [(550, 4, 1.0), (1900, 6, 0.7), (2700, 7, 0.3), (250, 3, 0.4)]  # è con un po' di naso
+        out = formants(src, vow_e, fscale)
+        out = [v * (0.65 + 0.35 * math.sin(2 * math.pi * 22 * i / RATE)) * (0.35 if i < 0.07 * RATE else 1.0)
+               for i, v in enumerate(out)]  # il tremolio della voce di capra
+        return envelope(out, 0.05, None, 0.25)
+    if name == "snort":  # sbuffo dal naso prima della testata
+        return envelope(bandpass(noise(0.3, rng), 900, 0.8), 0.01, 0.12)
+    if name == "plop":  # palline che cadono e rimbalzano
+        out = []
+        for k in range(rng.randint(5, 8)):
+            f = rng.uniform(300, 480)
+            tick = [math.sin(2 * math.pi * f * i / RATE) for i in range(int(0.05 * RATE))]
+            place(out, envelope(tick, 0.002, 0.012), k * 0.13 + rng.uniform(0, 0.04))
+        return out
+    if name == "chew":  # ruminare: masticate morbide e regolari
+        return bursts(4, 0.45, 0.12, 500, 1.2, rng, 0.1)
     if name == "hiss":  # il gatto soffia
         return envelope(bandpass(noise(0.7, rng), 4500, 0.7), 0.04, None, 0.25)
     if name == "jingle":  # sonagli della slitta: colpetti metallici fitti e inarmonici
@@ -236,8 +257,9 @@ def make(name, p):
 
 
 NAMES = ["bark", "yip", "whine", "howl", "growl", "pant", "yawn", "sniff", "lick", "shake", "scratch", "dig",
-         "crunch", "snore", "bounce", "clack", "thud", "chirp", "hiss", "jingle", "meow", "trill", "purr", "chatter", "whirr"]
-VOLUME = dict(purr=0.8, chatter=0.6, whirr=0.4, snore=0.5, sniff=0.7, lick=0.6, pant=0.7, bounce=0.8, clack=0.8, thud=0.9, chirp=0.5, hiss=0.7, jingle=0.5)
+         "crunch", "snore", "bounce", "clack", "thud", "chirp", "hiss", "jingle", "meow", "trill", "purr", "chatter", "whirr",
+         "bleat", "snort", "plop", "chew"]
+VOLUME = dict(plop=0.5, chew=0.5, snort=0.7, purr=0.8, chatter=0.6, whirr=0.4, snore=0.5, sniff=0.7, lick=0.6, pant=0.7, bounce=0.8, clack=0.8, thud=0.9, chirp=0.5, hiss=0.7, jingle=0.5)
 
 
 def read_wav(path):
@@ -333,8 +355,11 @@ class Player:
             self.ready.add((name, breed))
 
     def play(self, name):
-        if dog3d.BREEDS.get(self.breed, {}).get("cat"):
+        b = dog3d.BREEDS.get(self.breed, {})
+        if b.get("cat"):
             name = CAT_SOUND.get(name, name)
+        elif b.get("goat"):
+            name = GOAT_SOUND.get(name, name)
         if not self.enabled or self.cmd is None or (name, self.breed) not in self.ready:
             return
         path = str(self.path(name, self.breed))
