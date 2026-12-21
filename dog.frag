@@ -300,6 +300,16 @@ vec2 mapDog(vec3 pw) {
         res = opU(res, vec2(sdEllipsoid(eq, vec3(0.05, 0.11, 0.09) * R), 34.0));
         res = opU(res, vec2(sdRoundCone(mq, vec3(0.0, 0.16 * R, 0.05 * R), vec3(0.0, 0.34 * R, 0.05 * R), 0.035 * R, 0.08 * R), 35.0));
     }
+    if (uXmas == 1) {  // cappellino di Babbo Natale: bordo di pelo bianco, cono rosso che ricade all'indietro, pompon
+        vec3 hb = uGoat == 1 ? vec3(-0.42 * R, 0.62 * R, 0.0) : uCat == 1 ? vec3(-0.12 * R, 0.68 * R, 0.0) : vec3(-0.2 * R, 0.74 * R, 0.0);
+        float hr = R * (uGoat == 1 ? 1.35 : 1.0);  // la testa della capra è piccola: cappellino più grande
+        vec3 h1 = hb + vec3(-0.25 * hr, 0.62 * hr, 0.08 * hr), h2 = hb + vec3(-0.75 * hr, 0.6 * hr, 0.22 * hr);
+        float cone = smin(sdRoundCone(q, hb, h1, 0.52 * hr, 0.26 * hr), sdRoundCone(q, h1, h2, 0.26 * hr, 0.07 * hr), 0.12 * hr);
+        res = opU(res, vec2(cone, 38.0));
+        vec3 bq = q - hb;
+        float brim = length(vec2(length(bq.xz) - 0.5 * hr, bq.y * 1.4)) - 0.15 * hr - 0.03 * hr * noise(q * 3.0);
+        res = opU(res, vec2(min(brim, length(q - h2) - 0.17 * hr), 39.0));
+    }
     if (uCarry == 4) res = opU(res, vec2(sdRoundCone(q, vec3(0.45 * R + M * 0.6, -0.42 * R, 0.0),
                                                      vec3(0.5 * R + M * 0.6, -1.3 * R, 0.5 * R), 0.17 * R, 0.21 * R), 19.0));
     return res;
@@ -338,6 +348,33 @@ vec3 rotZ(vec3 q, float a) { return vec3(cos(a) * q.x - sin(a) * q.y, sin(a) * q
 float bulbIndex(vec3 r) { return clamp(floor(r.x / 4.2 + 0.5), -5.0, 5.0); }
 const vec3 CHIMNEY = vec3(15.0, KH + KROOF * 0.6, -9.0);  // centro del comignolo (mezza altezza KROOF * 0.45)
 
+// ------------------------------------------------------------------ casetta della capra
+// capanno di assi verticali su un bancale, tetto a una falda più basso davanti, apertura larga senza porta
+const float GOAT_H = 40.0;  // altezza del capanno a metà profondità sopra il bancale; vedi GOAT_ROOF in main.py
+float goatTop(float z) { return 5.0 + GOAT_H - 4.0 * z / KD; }
+vec3 goatRoofR(vec3 p) {  // spazio della falda: y fuori dal tetto, z lungo la pendenza
+    float t = atan(4.0, KD);
+    vec3 r = p - vec3(0.0, goatTop(0.0) + 1.5, 0.0);
+    return vec3(r.x, cos(t) * r.y + sin(t) * r.z, -sin(t) * r.y + cos(t) * r.z);
+}
+vec2 goatHome(vec3 p) {
+    float W = KW, D = KD;
+    float zz = p.z - clamp(floor(p.z / D + 0.5), -1.0, 1.0) * D;
+    float pallet = sdBox(vec3(p.x, p.y - 1.75, zz), vec3(W + 2.0, 1.75, 2.2));  // tre traversi
+    float xx = mod(p.x + W + 2.0, 6.0) - 3.0;
+    pallet = min(pallet, max(sdBox(vec3(xx, p.y - 4.25, p.z), vec3(2.3, 0.75, D + 2.0)), abs(p.x) - W - 2.0));  // assi con le fessure
+    float outer = max(sdBox(p - vec3(0.0, 30.0, 0.0), vec3(W, 25.0, D)), p.y - goatTop(p.z));
+    float inner = max(sdBox(p - vec3(0.0, 31.0, 0.0), vec3(W - 2.0, 25.0, D - 2.0)), p.y - goatTop(p.z) - 1.0);
+    float shed = max(outer, -inner);
+    shed = max(shed, -sdBox(p - vec3(13.0, 5.5 + 14.0, D), vec3(9.5, 14.0, 4.0)));  // apertura a destra
+    vec2 res = opU(vec2(min(shed, pallet), 11.0), vec2(sdBox(goatRoofR(p), vec3(W + 4.0, 1.5, D + 5.0)) - 0.3, 12.0));
+    res = opU(res, vec2(sdBox(p - vec3(-13.0, 22.0, D + 0.3), vec3(12.5, 14.0, 0.5)), 41.0));  // pannello giallo davanti
+    res = opU(res, vec2(sdBox(p - vec3(0.0, 6.2, 0.0), vec3(W - 2.2, 0.9, D - 2.2)) - 0.6 * noise(p * 1.3), 40.0));  // paglia
+    if (uXmas == 1)
+        res = opU(res, vec2(sdBox(goatRoofR(p) - vec3(0.0, 2.2, 0.0), vec3(W + 3.5, 0.9 + 0.7 * noise(p * 0.35), D + 4.5)) - 0.9, 20.0));
+    return res;
+}
+
 vec2 mapKennel(vec3 pw) {
     float s = uKScale;
     vec3 p = pw / s;
@@ -347,6 +384,7 @@ vec2 mapKennel(vec3 pw) {
     float W = KW, D = KD, H = KH, roofH = KROOF;
     vec2 res;
     if (uCat == 1) res = catHome(p);
+    else if (uGoat == 1) res = goatHome(p);
     else {
     float walls = sdBox(p - vec3(0.0, H * 0.5, 0.0), vec3(W, H * 0.5, D));
     walls = max(walls, -sdBox(p - vec3(0.0, H * 0.5 + 2.5, 0.0), vec3(W - 2.5, H * 0.5, D - 2.5)));
@@ -386,17 +424,27 @@ vec2 mapKennel(vec3 pw) {
     }
     }
     vec3 bp = p - vec3(40.0, 0.0, 22.0);  // ciotola davanti a destra
+    vec3 wp = p - vec3(-40.0, 0.0, 22.0);  // ciotola dell'acqua davanti a sinistra
+    if (uGoat == 1) {  // capra: mangiatoia di legno col fieno e secchio di latta con l'acqua
+        float trough = max(sdBox(bp - vec3(0.0, 4.5, 0.0), vec3(9.0, 4.5, 7.0)), -sdBox(bp - vec3(0.0, 6.5, 0.0), vec3(7.8, 4.5, 5.8)));
+        res = opU(res, vec2(trough, 11.0));
+        if (uFood > 0.02) res = opU(res, vec2(sdEllipsoid(bp - vec3(0.0, 6.0 + 2.5 * uFood, 0.0), vec3(8.0, 1.5 + 3.0 * uFood, 6.0))
+                                               - 0.9 * noise(bp * vec3(2.0, 0.7, 2.0)), 16.0));
+        float r = length(wp.xz);
+        float bucket = max(min(abs(r - 6.2) - 0.45, max(r - 6.2, abs(wp.y - 0.4) - 0.4)), abs(wp.y - 5.5) - 5.5);
+        bucket = min(bucket, length(vec2(r - 6.4, wp.y - 10.8)) - 0.4);  // bordo arrotolato
+        res = opU(res, vec2(bucket, 42.0));
+        res = opU(res, vec2(max(r - 5.8, abs(wp.y - 8.5) - 0.3), 17.0));
+        return vec2(res.x * s, res.y);
+    }
     float bowl = max(sdEllipsoid(bp - vec3(0.0, 1.0, 0.0), vec3(9.0, 5.5, 9.0)), bp.y - 4.6);
     bowl = max(bowl, -sdEllipsoid(bp - vec3(0.0, 5.2, 0.0), vec3(7.6, 4.0, 7.6)));
     res = opU(res, vec2(max(bowl, -bp.y), 15.0));
-    vec3 wp = p - vec3(-40.0, 0.0, 22.0);  // ciotola dell'acqua davanti a sinistra
     float wbowl = max(sdEllipsoid(wp - vec3(0.0, 1.0, 0.0), vec3(9.0, 5.5, 9.0)), wp.y - 4.6);
     wbowl = max(wbowl, -sdEllipsoid(wp - vec3(0.0, 5.2, 0.0), vec3(7.6, 4.0, 7.6)));
     res = opU(res, vec2(max(wbowl, -wp.y), 15.0));
     res = opU(res, vec2(sdEllipsoid(wp - vec3(0.0, 3.4, 0.0), vec3(7.2, 0.6, 7.2)), 17.0));
-    if (uFood > 0.02 && uGoat == 1)  // capra: mucchio di fieno che spunta dalla ciotola
-        res = opU(res, vec2(sdEllipsoid(bp - vec3(0.0, 2.5 + 3.0 * uFood, 0.0), vec3(8.0, 1.5 + 3.5 * uFood, 8.0)) - 0.9 * noise(bp * vec3(2.0, 0.7, 2.0)), 16.0));
-    else if (uFood > 0.02) res = opU(res, vec2(sdEllipsoid(bp - vec3(0.0, 1.6 + 2.0 * uFood, 0.0), vec3(6.6, 1.6, 6.6)) - 0.4 * noise(bp * 1.5), 16.0));
+    if (uFood > 0.02) res = opU(res, vec2(sdEllipsoid(bp - vec3(0.0, 1.6 + 2.0 * uFood, 0.0), vec3(6.6, 1.6, 6.6)) - 0.4 * noise(bp * 1.5), 16.0));
     return vec2(res.x * s, res.y);
 }
 
@@ -469,7 +517,7 @@ float groundShadow(vec3 g) {
 vec3 lin(vec3 c) { return pow(c, vec3(2.2)); }
 
 vec4 smoke(vec2 sp) {  // fumo del comignolo: sbuffi 2D che salgono, si allargano e svaniscono (alpha premoltiplicato)
-    if (uScene != 1 || uXmas == 0 || uCat == 1) return vec4(0.0);
+    if (uScene != 1 || uXmas == 0 || uCat == 1 || uGoat == 1) return vec4(0.0);
     float a = radians(-10.0);
     vec3 k = vec3(CHIMNEY.x, CHIMNEY.y + KROOF * 0.45 + 1.5, CHIMNEY.z - 6.0);  // in cima, nello spazio della cuccia
     vec3 c = vec3(cos(a) * k.x - sin(a) * k.z, k.y, sin(a) * k.x + cos(a) * k.z) * uKScale;
@@ -519,6 +567,8 @@ vec3 dogAlbedo(vec3 pw, float m) {
         float ring = smoothstep(0.3, 0.5, abs(fract(q.y / (0.09 * R)) - 0.5));
         return lin(vec3(0.42, 0.4, 0.38)) * (0.8 + 0.25 * ring) * (0.85 + 0.2 * noise(q * 2.0));
     }
+    if (m == 38.0) return lin(vec3(0.78, 0.08, 0.1)) * (0.85 + 0.2 * noise(q * 2.5));  // cappellino rosso
+    if (m == 39.0) return lin(vec3(0.97, 0.96, 0.93)) * (0.88 + 0.15 * noise(q * 4.0));  // pelo bianco del cappellino
     if (m == 37.0) return lin(vec3(0.55, 0.12, 0.08)) * (0.85 + 0.2 * noise(p * 2.0));  // collare rosso scuro
     if (m == 5.0) {  // naso: narici scure e tartufo leggermente granuloso
         vec3 nq = q - vec3(0.6 * R + uMuzzle, -0.08 * R, 0.0);
@@ -700,6 +750,20 @@ vec3 kennelAlbedo(vec3 pw, float m) {
                           * (0.85 + 0.25 * noise(k * vec3(2.0, 0.5, 2.0)));  // corda di sisal
     if (m == 31.0) return lin(uRoof) * (0.85 + 0.2 * noise(p * 1.2));  // moquette del tiragraffi
     if (m == 32.0) return lin(vec3(0.85, 0.25, 0.3)) * (0.8 + 0.3 * noise(p * 2.0));  // pallina di pelo
+    if (m == 40.0) return lin(mix(vec3(0.7, 0.6, 0.3), vec3(0.88, 0.78, 0.45), noise(p * vec3(3.0, 0.6, 0.6)))) * (0.75 + 0.35 * noise(p * 4.0));  // paglia
+    if (m == 41.0) return lin(vec3(0.8, 0.68, 0.33)) * (0.8 + 0.3 * noise(p * vec3(0.9, 0.2, 0.9)));  // pannello giallo
+    if (m == 42.0) return lin(vec3(0.6, 0.62, 0.64)) * (0.85 + 0.2 * noise(p * vec3(0.3, 3.0, 0.3)));  // secchio di latta
+    if (m == 12.0 && uGoat == 1) {  // tetto di assi lungo la pendenza
+        float row = smoothstep(0.0, 0.15, abs(fract(k.x / 6.0) - 0.5) * 2.0 - 0.06);
+        return lin(uRoof) * (0.7 + 0.3 * row) * (0.85 + 0.3 * noise(k * vec3(2.0, 0.4, 0.15)));
+    }
+    if (m == 11.0 && uGoat == 1 && k.y > 5.4) {  // assi verticali del capanno
+        float coord = abs(k.z) > KD - 2.6 ? k.x : k.z;
+        float g = smoothstep(0.0, 0.12, abs(fract(coord / 5.0) - 0.5) * 2.0 - 0.05);
+        float gr = noise(k * vec3(0.3, 0.06, 0.3)) * 0.5 + noise(k * vec3(1.4, 0.2, 1.4)) * 0.5;
+        if (abs(k.x) < KW - 1.9 && abs(k.z) < KD - 1.9 && k.y < 44.0) return lin(vec3(0.1, 0.07, 0.05));  // dentro, in ombra
+        return lin(uWood) * (0.6 + 0.4 * g) * (0.8 + 0.35 * gr);
+    }
     if (m == 21.0) {  // mattoni del comignolo
         float row = k.y / 2.0;
         float bx = fract((k.x + k.z) / 4.0 + 0.5 * mod(floor(row), 2.0));
@@ -787,7 +851,7 @@ void main() {
     float rim = pow(clamp(1.0 + dot(n, rd), 0.0, 1.0), 3.0);
     vec3 col = alb * (vec3(1.0, 0.95, 0.86) * dif * mix(0.35, 1.0, sh) * 1.35 + vec3(0.6, 0.64, 0.72) * sky * 0.65 * ao);
     col += alb * rim * 0.45 * ao;
-    if ((m >= 5.0 && m <= 8.0) || m == 15.0 || m == 17.0) {
+    if ((m >= 5.0 && m <= 8.0) || m == 15.0 || m == 17.0 || m == 42.0) {
         float spec = pow(clamp(dot(reflect(-L, n), -rd), 0.0, 1.0), m == 6.0 ? 70.0 : 25.0);
         col += vec3(1.0) * spec * (m == 6.0 ? 1.4 : 0.35) * sh;
         if (m == 6.0) col += vec3(1.0) * smoothstep(0.975, 0.99, dot(n, normalize(vec3(-0.3, 0.55, 1.0)))) * 0.8;  // riflesso vivo negli occhi

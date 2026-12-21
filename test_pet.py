@@ -586,7 +586,7 @@ class GoatTest(unittest.TestCase):
         self.brain = b = Brain(self.dog, Areas([(0, 0, 1920, 1080)]), random.Random(3))
         s = self.dog.b["kscale"]
         b.set_home(400, 1040 + 12 * s, -1)
-        b.roof = (*main.home_point(400, 1040, s, 0.0, 0.0), (main.KENNEL_ROOF - 3) * s)
+        b.roof = (*main.home_point(400, 1040, s, 0.0, 0.0), main.GOAT_ROOF * s)
         b.x, b.y = 900, 900
         b.next_scene = 1e9
 
@@ -644,8 +644,10 @@ class GoatTest(unittest.TestCase):
         self.assertAlmostEqual(self.dog.p["hop"], b.roof[2], delta=self.dog.b["rc"] * 0.4 + 1)
         self.assertAlmostEqual(b.x, b.roof[0], delta=1)
         b.timer = 0
+        b.choose = lambda: b.start("stand", 30)  # dopo, niente altri salti a caso
         self.assertTrue(self.run_for(5, lambda: b.activity != "roof"))
-        self.run_for(2)
+        self.assertTrue(self.run_for(5, lambda: not b.overlays and not b.queue))  # atterrata col saltello finale
+        self.run_for(1)
         self.assertLess(self.dog.p["hop"], 2)
 
     def test_bleats_never_sits_and_eats_instead_of_fetching(self):

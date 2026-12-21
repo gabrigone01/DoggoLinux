@@ -74,9 +74,10 @@ def set_common(prog, w, h, scene, zoom=1.0, base=dog3d.BASE):
     prog.setUniformValue("uZoom", float(zoom))
 
 
-def set_dog_uniforms(prog, dog, rig):
+def set_dog_uniforms(prog, dog, rig, xmas=False):
     b, P = dog.b, dog.p
     u = prog.setUniformValue
+    u("uXmas", int(xmas))  # cappellino di Natale
     u("uBodyRot", _m3(rig["body_rot"]))
     u("uRoot", _v3(rig["root"]))
     for name in ("chest", "hip", "neck0"):
@@ -177,7 +178,7 @@ class SceneView(QOpenGLWidget):
         set_common(self.prog, self.width() * dpr, self.height() * dpr, self.scene, dpr,
                    self.dog.below if self.scene == 0 else dog3d.BASE)
         if self.scene == 0:
-            set_dog_uniforms(self.prog, self.dog, self.rig)
+            set_dog_uniforms(self.prog, self.dog, self.rig, self.xmas)
         else:
             set_kennel_uniforms(self.prog, self.breed, self.food, self.xmas, self.time)
         self.vao.bind()

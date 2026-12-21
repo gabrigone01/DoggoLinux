@@ -47,7 +47,7 @@ DEFAULTS = {"breed": dog3d.DEFAULT_BREED, "name": "", "kennel": "right", "window
             "model": "gemini-flash-latest", "christmas": False}
 # gatto: tiragraffi e lettiera (x, z) nello spazio della cuccia, vedi POST e LITTER in dog.frag
 CAT_POST, CAT_LITTER, CAT_POST_TOP = (-17.0, 8.0), (14.0, 6.0), 66.0
-KENNEL_ROOF = 42.0 + 22.0  # altezza del colmo della cuccia (KH + KROOF in dog.frag)
+GOAT_ROOF = 48.3  # altezza del tetto della casetta della capra a metà profondità (goatTop + falda in dog.frag)
 
 
 def home_point(kx, ky, s, lx, lz):
@@ -999,6 +999,10 @@ class Pet(QObject):
         house = QPolygon([QPoint(int(kw * x), int(kh - kh0 * (1 - y))) for x, y in
                           ((0.12, 1.0), (0.12, 0.4), (0.5, 0.08), (0.88, 0.4), (0.88, 1.0))])
         mask = QRegion(house)  # clic solo sulla sagoma della casetta
+        if self.dog.b.get("goat"):  # capanno col tetto a una falda, mangiatoia e secchio ai lati
+            mask = QRegion(QPolygon([QPoint(int(kw * x), int(kh - kh0 * (1 - y))) for x, y in
+                                     ((0.1, 1.0), (0.1, 0.8), (0.2, 0.8), (0.2, 0.42), (0.8, 0.36), (0.8, 0.8),
+                                      (0.9, 0.8), (0.9, 1.0))]))
         if cat:  # tiragraffi più la striscia in basso con lettiera e ciotole
             px = int(kw / 2 + home_point(0, 0, s, *CAT_POST)[0])
             mask = QRegion(px - int(17 * s), int(kh - kh0 * 0.92), int(34 * s), int(kh0 * 0.92)).united(
@@ -1015,8 +1019,8 @@ class Pet(QObject):
         self.brain.post = home_point(kx, ky, s, *CAT_POST) if cat else None
         self.brain.litter = home_point(kx, ky, s, *CAT_LITTER) if cat else None
         self.brain.post_h, self.brain.post_r = CAT_POST_TOP * s, 4.2 * s
-        # capra: colmo del tetto della casetta (vedi KH e KROOF in dog.frag), coi piedi appena sotto le falde
-        self.brain.roof = (*home_point(kx, ky, s, 0.0, 0.0), (KENNEL_ROOF - 3.0) * s) if self.dog.b.get("goat") else None
+        # capra: in piedi a metà del tetto a una falda della casetta (vedi goatHome in dog.frag)
+        self.brain.roof = (*home_point(kx, ky, s, 0.0, 0.0), GOAT_ROOF * s) if self.dog.b.get("goat") else None
         self.brain.bowl = (kx + 42.2 * s, ky + 3 * s)  # ciotola davanti a destra della cuccia (vedi dog.frag)
         self.brain.water = (kx - 36.6 * s, ky + 5.5 * s)  # acqua davanti a sinistra
 
@@ -1336,6 +1340,7 @@ class Pet(QObject):
         if on and not self.cfg["christmas"] and save:
             self.brain.next_scene = self.brain.t + 15  # appena acceso: presto una scenetta (magari Babbo Natale)
         self.cfg["christmas"] = self.brain.xmas = self.kennel.xmas = on
+        self.view.xmas = self.friend_view.xmas = on  # cappellino di Natale
         if not on:
             self.brain.snowmen = []
         for w in self.snow:

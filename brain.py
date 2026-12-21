@@ -29,8 +29,8 @@ NAP_YAW = -2.1  # acciambellato girato così mostra il muso e la coda attorno
 GOAT_ACTIONS = dict(bark="bleat", whine="bleat", happy="bleat", bow="pronk", spin="pronk", sit="lie", meow="bleat")
 GOAT_SCENES = dict(birds=4, butterfly=5, find=5, friend=3)  # friend: arriva un cane e lei lo prende a testate
 GRAZE = dict(headPitch=1.45, front=0.2, ears=0.0, tailUp=0.3, wagAmp=0.35, wagFreq=6.0)  # muso nell'erba
-# il tetto della casetta: il colmo va da davanti a dietro, lei ci sta sopra girata verso di te
-ROOF_YAW = math.atan2(math.cos(math.radians(10)), math.sin(math.radians(10)))
+# sul tetto della casetta sta di tre quarti, così la vedi tutta
+ROOF_YAW = 0.45
 THREAD_PHASES = ("reel_go", "reel", "tangle_go", "tangle", "drag", "free", "out")  # giochi col filo del gomitolo
 TOWARD_CAMERA = (0.0, math.sin(dog3d.ELEVATION), math.cos(dog3d.ELEVATION))
 # scenette che capitano da sole ogni tanto, perché non si annoi (pesi)
@@ -1634,14 +1634,13 @@ class Brain:
                 self.sfx.append("thud")
                 self.phase, self.phase_t = "top", 0.0
                 self.timer = self.rng.uniform(12, 30)
-                self.top_pose = self.rng.choice(["stand", "stand", "lie"])
+                self.top_pose = "stand"  # sdraiata le ginocchia piegate sporgerebbero dal bordo del tetto
                 self.perform(["bleat"])  # regina della casetta
         elif ph == "top":
             T["hop"] = H
             self.dog.yaw_target = nearest_angle(self.dog.yaw, ROOF_YAW)
             if self.top_pose == "lie":
                 T.update(front=1.0, rear=1.0)
-                T["hop"] = H - 0.35 * self.dog.b["rc"]  # sdraiata si appoggia sulle falde
             else:
                 T.update(ears=0.6, tailUp=0.6, wagAmp=0.4, wagFreq=7.0)
             if self.timer <= 0:
